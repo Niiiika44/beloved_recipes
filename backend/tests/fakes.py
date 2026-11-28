@@ -24,12 +24,10 @@ from app.modules.identity.service.dto import (
     SessionDTO,
     UserDTO,
 )
-from app.modules.identity.service.ports import (
-    EmailJobRepository,
-    NicknameRepository,
-    PasswordRepository,
-    UserRepository,
-)
+from app.modules.identity.service.ports.email_job_repository import EmailJobRepository
+from app.modules.identity.service.ports.nickname_repository import NicknameRepository
+from app.modules.identity.service.ports.password_repository import PasswordRepository
+from app.modules.identity.service.ports.user_repository import UserRepository
 
 VERIFIED_AT = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 

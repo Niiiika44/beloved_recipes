@@ -10,7 +10,7 @@ from sqlalchemy.pool import QueuePool
 from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.modules.identity.infrastructure.models import User
 from app.modules.identity.infrastructure.uow import SqlAlchemyUnitOfWork
-from app.modules.identity.service.ports import UnitOfWork
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
 
 class Transactions:

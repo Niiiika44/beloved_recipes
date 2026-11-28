@@ -11,11 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.modules.identity.infrastructure.models import ReleasedNickname, User
-from app.modules.identity.infrastructure.repositories import (
+from app.modules.identity.infrastructure.repositories.nicknames import (
     NICKNAME_LOCK_SPACE,
     SqlNicknameRepository,
-    SqlUserRepository,
 )
+from app.modules.identity.infrastructure.repositories.users import SqlUserRepository
 from app.modules.identity.service.dto import ReleasedNicknameDTO, UserDTO
 
 LONG_AGO = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)

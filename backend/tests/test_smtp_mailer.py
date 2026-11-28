@@ -21,7 +21,7 @@ from app.modules.identity.service.exceptions import (
     MailDeliveryPermanentError,
     MailDeliveryTemporaryError,
 )
-from app.modules.identity.service.ports import Mailer
+from app.modules.identity.service.ports.mailer import Mailer
 
 MAILPIT_IMAGE = (
     "axllent/mailpit:v1.33.1"

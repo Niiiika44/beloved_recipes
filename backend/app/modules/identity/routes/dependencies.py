@@ -22,17 +22,15 @@ from app.modules.identity.service.nicknames import ensure_nickname
 from app.modules.identity.service.password_change import PasswordChangeService
 from app.modules.identity.service.password_login import PasswordLoginService
 from app.modules.identity.service.password_reset import PasswordResetService
-from app.modules.identity.service.ports import (
-    BreachedPasswordChecker,
-    LoginStateStore,
-    OidcProvider,
-    OneTimeTokenStore,
-    PasswordHasher,
-    RateLimiter,
-    SecurityEvents,
-    SessionStore,
-    UnitOfWork,
-)
+from app.modules.identity.service.ports.breached_password_checker import BreachedPasswordChecker
+from app.modules.identity.service.ports.login_state_store import LoginStateStore
+from app.modules.identity.service.ports.oidc_provider import OidcProvider
+from app.modules.identity.service.ports.one_time_token_store import OneTimeTokenStore
+from app.modules.identity.service.ports.password_hasher import PasswordHasher
+from app.modules.identity.service.ports.rate_limiter import RateLimiter
+from app.modules.identity.service.ports.security_events import SecurityEvents
+from app.modules.identity.service.ports.session_store import SessionStore
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 from app.modules.identity.service.registration import RegistrationService
 
 

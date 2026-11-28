@@ -3,18 +3,14 @@ from typing import Self
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.modules.identity.infrastructure.repositories import (
-    SqlEmailJobRepository,
-    SqlNicknameRepository,
-    SqlPasswordRepository,
-    SqlUserRepository,
-)
-from app.modules.identity.service.ports import (
-    EmailJobRepository,
-    NicknameRepository,
-    PasswordRepository,
-    UserRepository,
-)
+from app.modules.identity.infrastructure.repositories.email_jobs import SqlEmailJobRepository
+from app.modules.identity.infrastructure.repositories.nicknames import SqlNicknameRepository
+from app.modules.identity.infrastructure.repositories.passwords import SqlPasswordRepository
+from app.modules.identity.infrastructure.repositories.users import SqlUserRepository
+from app.modules.identity.service.ports.email_job_repository import EmailJobRepository
+from app.modules.identity.service.ports.nickname_repository import NicknameRepository
+from app.modules.identity.service.ports.password_repository import PasswordRepository
+from app.modules.identity.service.ports.user_repository import UserRepository
 
 
 class SqlAlchemyUnitOfWork:

@@ -19,11 +19,9 @@ from app.modules.identity.infrastructure.pwned_passwords_checker import (
 from app.modules.identity.infrastructure.structlog_security_events import (
     StructlogSecurityEvents,
 )
-from app.modules.identity.service.ports import (
-    BreachedPasswordChecker,
-    PasswordHasher,
-    SecurityEvents,
-)
+from app.modules.identity.service.ports.breached_password_checker import BreachedPasswordChecker
+from app.modules.identity.service.ports.password_hasher import PasswordHasher
+from app.modules.identity.service.ports.security_events import SecurityEvents
 
 PASSWORD = "correct horse battery staple"
 DIGEST = hashlib.sha1(PASSWORD.encode(), usedforsecurity=False).hexdigest().upper()

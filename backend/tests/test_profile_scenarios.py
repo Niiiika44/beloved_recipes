@@ -15,7 +15,7 @@ from app.modules.identity.service.dto import (
     ReleasedNicknameDTO,
     UserDTO,
 )
-from app.modules.identity.service.ports import RateLimiter
+from app.modules.identity.service.ports.rate_limiter import RateLimiter
 from app.modules.identity.service.profile import get_me, update_me
 
 NOW = datetime(2030, 3, 1, 12, 0, tzinfo=UTC)

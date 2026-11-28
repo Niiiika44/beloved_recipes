@@ -4,7 +4,7 @@ import pytest
 import structlog
 
 from app.modules.identity.infrastructure.structlog_security_events import StructlogSecurityEvents
-from app.modules.identity.service.ports import SecurityEvents
+from app.modules.identity.service.ports.security_events import SecurityEvents
 
 
 def test_satisfies_the_port() -> None:

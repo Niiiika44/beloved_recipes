@@ -36,13 +36,11 @@ from app.modules.identity.routes.dependencies import (
     get_security_events,
     get_uow,
 )
-from app.modules.identity.service.ports import (
-    BreachedPasswordChecker,
-    PasswordHasher,
-    RateLimiter,
-    SecurityEvents,
-    UnitOfWork,
-)
+from app.modules.identity.service.ports.breached_password_checker import BreachedPasswordChecker
+from app.modules.identity.service.ports.password_hasher import PasswordHasher
+from app.modules.identity.service.ports.rate_limiter import RateLimiter
+from app.modules.identity.service.ports.security_events import SecurityEvents
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 from app.modules.identity.service.registration import RegistrationService
 
 REGISTER = "/api/v1/auth/register"

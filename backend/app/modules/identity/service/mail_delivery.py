@@ -17,7 +17,9 @@ from app.modules.identity.service.exceptions import (
     MailDeliveryPermanentError,
     MailDeliveryTemporaryError,
 )
-from app.modules.identity.service.ports import Mailer, OneTimeTokenStore, UnitOfWork
+from app.modules.identity.service.ports.mailer import Mailer
+from app.modules.identity.service.ports.one_time_token_store import OneTimeTokenStore
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
 logger = structlog.get_logger(__name__)
 

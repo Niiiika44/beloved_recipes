@@ -17,7 +17,7 @@ from app.core.redis import close_redis, get_redis
 from app.modules.identity.infrastructure.exceptions import LoginStateStoreUnavailableError
 from app.modules.identity.infrastructure.redis_login_state_store import RedisLoginStateStore
 from app.modules.identity.service.dto import PendingLoginDTO
-from app.modules.identity.service.ports import LoginStateStore
+from app.modules.identity.service.ports.login_state_store import LoginStateStore
 
 STATE = "s" * 20 + "-_" + "T" * 21
 TTL = timedelta(minutes=10)

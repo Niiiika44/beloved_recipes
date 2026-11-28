@@ -1,6 +1,8 @@
 from app.modules.identity.domain.exceptions import InvalidSessionError
 from app.modules.identity.service.dto import UserDTO
-from app.modules.identity.service.ports import SecurityEvents, SessionStore, UnitOfWork
+from app.modules.identity.service.ports.security_events import SecurityEvents
+from app.modules.identity.service.ports.session_store import SessionStore
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
 
 async def authenticate(token: str | None, store: SessionStore, uow: UnitOfWork) -> UserDTO:

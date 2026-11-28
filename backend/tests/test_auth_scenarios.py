@@ -8,7 +8,8 @@ from fakes import FakeEvents, FakeUnitOfWork, make_user
 from app.core.exceptions import DependencyUnavailableError, NotAuthenticatedError
 from app.modules.identity.service.auth import authenticate, logout
 from app.modules.identity.service.dto import SessionDTO, UserDTO
-from app.modules.identity.service.ports import SessionStore, UnitOfWork
+from app.modules.identity.service.ports.session_store import SessionStore
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
 TOKEN = "T" * 43
 OTHER_TOKEN = "O" * 43

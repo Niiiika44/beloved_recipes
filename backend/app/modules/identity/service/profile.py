@@ -6,7 +6,8 @@ from app.modules.identity.domain.exceptions import InvalidSessionError, Nickname
 from app.modules.identity.domain.limits import NICKNAME_CHANGE_LIMIT
 from app.modules.identity.domain.nicknames import is_quarantined, normalize_nickname
 from app.modules.identity.service.dto import MeDTO, ProfileChangesDTO, UserDTO
-from app.modules.identity.service.ports import RateLimiter, UnitOfWork
+from app.modules.identity.service.ports.rate_limiter import RateLimiter
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
 NICKNAME_CHANGE_PREFIX = "nickname_change:"
 

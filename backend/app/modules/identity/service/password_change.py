@@ -8,14 +8,12 @@ from app.modules.identity.domain.exceptions import (
 from app.modules.identity.domain.limits import PASSWORD_CHANGE_LIMIT
 from app.modules.identity.domain.passwords import normalize_password
 from app.modules.identity.service.dto import PasswordChangeDTO, UserDTO
-from app.modules.identity.service.ports import (
-    BreachedPasswordChecker,
-    PasswordHasher,
-    RateLimiter,
-    SecurityEvents,
-    SessionStore,
-    UnitOfWork,
-)
+from app.modules.identity.service.ports.breached_password_checker import BreachedPasswordChecker
+from app.modules.identity.service.ports.password_hasher import PasswordHasher
+from app.modules.identity.service.ports.rate_limiter import RateLimiter
+from app.modules.identity.service.ports.security_events import SecurityEvents
+from app.modules.identity.service.ports.session_store import SessionStore
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
 PASSWORD_CHANGE_PREFIX = "password_change:"  # noqa: S105
 

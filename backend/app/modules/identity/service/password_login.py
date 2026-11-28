@@ -9,13 +9,11 @@ from app.modules.identity.domain.exceptions import (
 from app.modules.identity.domain.limits import LOGIN_EMAIL_LIMIT, LOGIN_IP_LIMIT
 from app.modules.identity.domain.passwords import normalize_password
 from app.modules.identity.service.dto import LoginDTO
-from app.modules.identity.service.ports import (
-    PasswordHasher,
-    RateLimiter,
-    SecurityEvents,
-    SessionStore,
-    UnitOfWork,
-)
+from app.modules.identity.service.ports.password_hasher import PasswordHasher
+from app.modules.identity.service.ports.rate_limiter import RateLimiter
+from app.modules.identity.service.ports.security_events import SecurityEvents
+from app.modules.identity.service.ports.session_store import SessionStore
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
 LOGIN_EMAIL_PREFIX = "login_email:"
 LOGIN_IP_PREFIX = "login_ip:"

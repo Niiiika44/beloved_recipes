@@ -17,15 +17,17 @@ from app.modules.identity.routes.dependencies import (
     get_session_store,
     get_uow,
 )
-from app.modules.identity.routes.schemas import (
+from app.modules.identity.routes.schemas.email_confirmation import (
     ConfirmEmailRequest,
-    LoginRequest,
-    PasswordChangeRequest,
-    PasswordForgotRequest,
-    PasswordResetRequest,
-    RegisterRequest,
     ResendConfirmationRequest,
 )
+from app.modules.identity.routes.schemas.password_change import PasswordChangeRequest
+from app.modules.identity.routes.schemas.password_login import LoginRequest
+from app.modules.identity.routes.schemas.password_reset import (
+    PasswordForgotRequest,
+    PasswordResetRequest,
+)
+from app.modules.identity.routes.schemas.registration import RegisterRequest
 from app.modules.identity.service.auth import logout
 from app.modules.identity.service.dto import (
     LoginDTO,
@@ -43,13 +45,11 @@ from app.modules.identity.service.password_reset import (
     PasswordResetService,
     request_password_reset,
 )
-from app.modules.identity.service.ports import (
-    OneTimeTokenStore,
-    RateLimiter,
-    SecurityEvents,
-    SessionStore,
-    UnitOfWork,
-)
+from app.modules.identity.service.ports.one_time_token_store import OneTimeTokenStore
+from app.modules.identity.service.ports.rate_limiter import RateLimiter
+from app.modules.identity.service.ports.security_events import SecurityEvents
+from app.modules.identity.service.ports.session_store import SessionStore
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 from app.modules.identity.service.registration import RegistrationService
 
 router = APIRouter(

@@ -15,7 +15,7 @@ from app.core.redis import close_redis, get_redis
 from app.modules.identity.domain.limits import RateLimit
 from app.modules.identity.infrastructure.exceptions import RateLimiterUnavailableError
 from app.modules.identity.infrastructure.redis_rate_limiter import RedisRateLimiter
-from app.modules.identity.service.ports import RateLimiter
+from app.modules.identity.service.ports.rate_limiter import RateLimiter
 
 THREE_PER_MINUTE = RateLimit(limit=3, window=timedelta(minutes=1))
 KEY = "nickname_change:cook"

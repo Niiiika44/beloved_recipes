@@ -36,13 +36,11 @@ from app.modules.identity.routes.dependencies import (
     get_uow,
 )
 from app.modules.identity.service.password_login import PasswordLoginService
-from app.modules.identity.service.ports import (
-    PasswordHasher,
-    RateLimiter,
-    SecurityEvents,
-    SessionStore,
-    UnitOfWork,
-)
+from app.modules.identity.service.ports.password_hasher import PasswordHasher
+from app.modules.identity.service.ports.rate_limiter import RateLimiter
+from app.modules.identity.service.ports.security_events import SecurityEvents
+from app.modules.identity.service.ports.session_store import SessionStore
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
 LOGIN = "/api/v1/auth/login"
 LOGOUT = "/api/v1/auth/logout"

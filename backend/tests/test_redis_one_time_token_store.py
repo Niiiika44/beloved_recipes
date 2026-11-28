@@ -19,7 +19,7 @@ from app.modules.identity.domain.enums import TokenPurpose
 from app.modules.identity.infrastructure.exceptions import OneTimeTokenStoreUnavailableError
 from app.modules.identity.infrastructure.redis_one_time_token_store import RedisOneTimeTokenStore
 from app.modules.identity.service.dto import OneTimeTokenDTO
-from app.modules.identity.service.ports import OneTimeTokenStore
+from app.modules.identity.service.ports.one_time_token_store import OneTimeTokenStore
 
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 DAY = timedelta(hours=24)

@@ -27,15 +27,13 @@ from app.modules.identity.service.dto import (
     UserDTO,
 )
 from app.modules.identity.service.exceptions import GoogleRejectedError, GoogleRejectionCode
-from app.modules.identity.service.ports import (
-    LoginStateStore,
-    OidcProvider,
-    OneTimeTokenStore,
-    RateLimiter,
-    SecurityEvents,
-    SessionStore,
-    UnitOfWork,
-)
+from app.modules.identity.service.ports.login_state_store import LoginStateStore
+from app.modules.identity.service.ports.oidc_provider import OidcProvider
+from app.modules.identity.service.ports.one_time_token_store import OneTimeTokenStore
+from app.modules.identity.service.ports.rate_limiter import RateLimiter
+from app.modules.identity.service.ports.security_events import SecurityEvents
+from app.modules.identity.service.ports.session_store import SessionStore
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
 GOOGLE_LOGIN_START_IP_PREFIX = "google_login_ip:"
 GOOGLE_CALLBACK_IP_PREFIX = "google_callback_ip:"

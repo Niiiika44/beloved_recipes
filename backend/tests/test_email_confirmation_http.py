@@ -15,7 +15,7 @@ from app.modules.identity.domain.enums import TokenPurpose
 from app.modules.identity.infrastructure.models import EmailJob, User
 from app.modules.identity.infrastructure.redis_one_time_token_store import RedisOneTimeTokenStore
 from app.modules.identity.infrastructure.redis_rate_limiter import RedisRateLimiter
-from app.modules.identity.infrastructure.repositories import SqlUserRepository
+from app.modules.identity.infrastructure.repositories.users import SqlUserRepository
 from app.modules.identity.routes.dependencies import get_one_time_token_store, get_rate_limiter
 
 CONFIRM = "/api/v1/auth/email/confirm"

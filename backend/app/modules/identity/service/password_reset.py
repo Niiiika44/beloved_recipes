@@ -5,14 +5,12 @@ from app.modules.identity.domain.exceptions import InvalidTokenError, WeakPasswo
 from app.modules.identity.domain.limits import PASSWORD_RESET_EMAIL_LIMIT, PASSWORD_RESET_IP_LIMIT
 from app.modules.identity.domain.passwords import normalize_password
 from app.modules.identity.service.dto import PasswordResetDTO, PasswordResetRequestDTO
-from app.modules.identity.service.ports import (
-    BreachedPasswordChecker,
-    OneTimeTokenStore,
-    PasswordHasher,
-    RateLimiter,
-    SecurityEvents,
-    UnitOfWork,
-)
+from app.modules.identity.service.ports.breached_password_checker import BreachedPasswordChecker
+from app.modules.identity.service.ports.one_time_token_store import OneTimeTokenStore
+from app.modules.identity.service.ports.password_hasher import PasswordHasher
+from app.modules.identity.service.ports.rate_limiter import RateLimiter
+from app.modules.identity.service.ports.security_events import SecurityEvents
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
 PASSWORD_RESET_EMAIL_PREFIX = "password_reset_email:"  # noqa: S105
 PASSWORD_RESET_IP_PREFIX = "password_reset_ip:"  # noqa: S105

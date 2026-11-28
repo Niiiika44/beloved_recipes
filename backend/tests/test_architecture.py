@@ -2,6 +2,7 @@ import ast
 import dataclasses
 import importlib
 import inspect
+import re
 import sys
 from collections.abc import Iterable
 from pathlib import Path
@@ -115,9 +116,27 @@ def test_routes_reach_infrastructure_only_through_dependencies(module: str) -> N
 
 
 def _repository_files(module: str) -> list[Path]:
-    return [
-        path for path in _layer_files(module, "infrastructure") if path.name == "repositories.py"
-    ]
+    files = sorted((MODULES / module / "infrastructure" / "repositories").rglob("*.py"))
+    if not files:
+        pytest.skip("module has no repositories yet")
+    return files
+
+
+def _classes(path: Path) -> list[ast.ClassDef]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return [node for node in tree.body if isinstance(node, ast.ClassDef)]
+
+
+def _base_names(node: ast.ClassDef) -> set[str]:
+    return {
+        base.id if isinstance(base, ast.Name) else base.attr
+        for base in node.bases
+        if isinstance(base, ast.Name | ast.Attribute)
+    }
+
+
+def _snake_case(name: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
 
 
 @pytest.mark.parametrize("module", MODULE_NAMES)
@@ -137,6 +156,47 @@ def test_repositories_never_raise(module: str) -> None:
     }
 
     assert raising == {}
+
+
+@pytest.mark.parametrize("module", MODULE_NAMES)
+def test_repositories_live_in_the_repositories_package(module: str) -> None:
+    package = MODULES / module / "infrastructure" / "repositories"
+    stray = sorted(
+        f"{path.relative_to(BACKEND)}:{node.name}"
+        for path in _layer_files(module, "infrastructure")
+        if not path.is_relative_to(package)
+        for node in _classes(path)
+        if node.name.endswith("Repository")
+    )
+
+    assert stray == []
+
+
+@pytest.mark.parametrize("module", MODULE_NAMES)
+def test_each_port_lives_in_its_own_file(module: str) -> None:
+    ports = MODULES / module / "service" / "ports"
+    misplaced = sorted(
+        f"{path.relative_to(BACKEND)}:{node.name}"
+        for path in _layer_files(module, "service")
+        for node in _classes(path)
+        if "Protocol" in _base_names(node) and path != ports / f"{_snake_case(node.name)}.py"
+    )
+
+    assert misplaced == []
+
+
+@pytest.mark.parametrize("module", MODULE_NAMES)
+def test_request_and_response_schemas_live_in_the_schemas_package(module: str) -> None:
+    package = MODULES / module / "routes" / "schemas"
+    stray = sorted(
+        f"{path.relative_to(BACKEND)}:{node.name}"
+        for path in _layer_files(module, "routes")
+        if not path.is_relative_to(package)
+        for node in _classes(path)
+        if "BaseModel" in _base_names(node)
+    )
+
+    assert stray == []
 
 
 def _accepts_assignment(dto: type[Any]) -> bool:

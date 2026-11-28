@@ -26,7 +26,7 @@ from app.modules.identity.routes.dependencies import (
     get_security_events,
     get_uow,
 )
-from app.modules.identity.routes.schemas import GoogleNotMeRequest
+from app.modules.identity.routes.schemas.google_login import GoogleNotMeRequest
 from app.modules.identity.service.dto import GoogleCallbackDTO
 from app.modules.identity.service.exceptions import GoogleRejectedError
 from app.modules.identity.service.google_login import (
@@ -34,14 +34,12 @@ from app.modules.identity.service.google_login import (
     disown_google_login,
     start_google_login,
 )
-from app.modules.identity.service.ports import (
-    LoginStateStore,
-    OidcProvider,
-    OneTimeTokenStore,
-    RateLimiter,
-    SecurityEvents,
-    UnitOfWork,
-)
+from app.modules.identity.service.ports.login_state_store import LoginStateStore
+from app.modules.identity.service.ports.oidc_provider import OidcProvider
+from app.modules.identity.service.ports.one_time_token_store import OneTimeTokenStore
+from app.modules.identity.service.ports.rate_limiter import RateLimiter
+from app.modules.identity.service.ports.security_events import SecurityEvents
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
 BINDING_COOKIE = "oauth_binding"
 logger = structlog.get_logger(__name__)

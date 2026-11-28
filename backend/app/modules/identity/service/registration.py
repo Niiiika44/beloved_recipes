@@ -9,13 +9,11 @@ from app.modules.identity.domain.limits import (
 from app.modules.identity.domain.passwords import normalize_password
 from app.modules.identity.domain.profile import normalize_display_name
 from app.modules.identity.service.dto import RegistrationDTO
-from app.modules.identity.service.ports import (
-    BreachedPasswordChecker,
-    PasswordHasher,
-    RateLimiter,
-    SecurityEvents,
-    UnitOfWork,
-)
+from app.modules.identity.service.ports.breached_password_checker import BreachedPasswordChecker
+from app.modules.identity.service.ports.password_hasher import PasswordHasher
+from app.modules.identity.service.ports.rate_limiter import RateLimiter
+from app.modules.identity.service.ports.security_events import SecurityEvents
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
 REGISTRATION_EMAIL_PREFIX = "registration_email:"
 REGISTRATION_IP_PREFIX = "registration_ip:"

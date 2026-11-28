@@ -5,7 +5,8 @@ from app.modules.identity.domain.exceptions import InvalidNicknameError, Nicknam
 from app.modules.identity.domain.limits import NICKNAME_CHECK_LIMIT
 from app.modules.identity.domain.nicknames import is_quarantined, normalize_nickname
 from app.modules.identity.service.dto import NicknameAvailabilityDTO, UserDTO
-from app.modules.identity.service.ports import RateLimiter, UnitOfWork
+from app.modules.identity.service.ports.rate_limiter import RateLimiter
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
 NICKNAME_CHECK_PREFIX = "nickname_check:"
 

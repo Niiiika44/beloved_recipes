@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.modules.identity.domain.enums import WorkspaceRole
 from app.modules.identity.infrastructure.models import Membership, User, Workspace
-from app.modules.identity.infrastructure.repositories import SqlUserRepository
+from app.modules.identity.infrastructure.repositories.users import SqlUserRepository
 from app.modules.identity.service.dto import MembershipDTO, UserDTO
 
 

@@ -11,11 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.modules.identity.domain.enums import EmailJobStatus, EmailPurpose
 from app.modules.identity.infrastructure.models import EmailJob, PasswordCredential, User
-from app.modules.identity.infrastructure.repositories import (
-    SqlEmailJobRepository,
-    SqlPasswordRepository,
-    SqlUserRepository,
-)
+from app.modules.identity.infrastructure.repositories.email_jobs import SqlEmailJobRepository
+from app.modules.identity.infrastructure.repositories.passwords import SqlPasswordRepository
+from app.modules.identity.infrastructure.repositories.users import SqlUserRepository
 from app.modules.identity.infrastructure.uow import SqlAlchemyUnitOfWork
 from app.modules.identity.service.dto import UserDTO
 

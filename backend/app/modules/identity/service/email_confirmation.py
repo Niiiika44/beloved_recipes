@@ -7,12 +7,10 @@ from app.modules.identity.domain.limits import (
     RESEND_CONFIRMATION_IP_LIMIT,
 )
 from app.modules.identity.service.dto import ResendConfirmationDTO
-from app.modules.identity.service.ports import (
-    OneTimeTokenStore,
-    RateLimiter,
-    SecurityEvents,
-    UnitOfWork,
-)
+from app.modules.identity.service.ports.one_time_token_store import OneTimeTokenStore
+from app.modules.identity.service.ports.rate_limiter import RateLimiter
+from app.modules.identity.service.ports.security_events import SecurityEvents
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
 RESEND_CONFIRMATION_EMAIL_PREFIX = "resend_confirmation_email:"
 RESEND_CONFIRMATION_IP_PREFIX = "resend_confirmation_ip:"

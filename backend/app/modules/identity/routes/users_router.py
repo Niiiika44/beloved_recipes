@@ -4,9 +4,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Response
 
 from app.modules.identity.routes.dependencies import get_current_user, get_rate_limiter, get_uow
-from app.modules.identity.routes.schemas import MeResponse, UpdateMeRequest, WorkspaceResponse
+from app.modules.identity.routes.schemas.profile import (
+    MeResponse,
+    UpdateMeRequest,
+    WorkspaceResponse,
+)
 from app.modules.identity.service.dto import ProfileChangesDTO, UserDTO
-from app.modules.identity.service.ports import RateLimiter, UnitOfWork
+from app.modules.identity.service.ports.rate_limiter import RateLimiter
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 from app.modules.identity.service.profile import get_me, update_me
 
 router = APIRouter(

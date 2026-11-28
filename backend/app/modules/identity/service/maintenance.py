@@ -1,6 +1,6 @@
 from app.modules.identity.domain.mail import FAILED_MAIL_RETENTION
 from app.modules.identity.domain.nicknames import NICKNAME_QUARANTINE
-from app.modules.identity.service.ports import UnitOfWork
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
 
 async def purge_expired(uow: UnitOfWork) -> None:

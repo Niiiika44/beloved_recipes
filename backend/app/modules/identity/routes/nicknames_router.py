@@ -4,10 +4,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response
 
 from app.modules.identity.routes.dependencies import get_current_user, get_rate_limiter, get_uow
-from app.modules.identity.routes.schemas import NicknameAvailabilityResponse
+from app.modules.identity.routes.schemas.nicknames import NicknameAvailabilityResponse
 from app.modules.identity.service.dto import UserDTO
 from app.modules.identity.service.nicknames import check_nickname
-from app.modules.identity.service.ports import RateLimiter, UnitOfWork
+from app.modules.identity.service.ports.rate_limiter import RateLimiter
+from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
 router = APIRouter(
     prefix="/nicknames",
