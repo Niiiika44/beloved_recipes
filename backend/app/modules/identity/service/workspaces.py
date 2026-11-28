@@ -1,9 +1,19 @@
 from app.core.exceptions import RateLimitedError
 from app.modules.identity.domain.enums import WorkspaceRole
-from app.modules.identity.domain.exceptions import AlreadyInWorkspaceError, InvalidSessionError
+from app.modules.identity.domain.exceptions import (
+    AlreadyInWorkspaceError,
+    InvalidSessionError,
+    WorkspaceNotFoundError,
+)
 from app.modules.identity.domain.limits import WORKSPACE_CREATE_LIMIT
-from app.modules.identity.domain.workspaces import normalize_workspace_name
-from app.modules.identity.service.dto import MyWorkspaceDTO, NewWorkspaceDTO, UserDTO
+from app.modules.identity.domain.workspaces import MEMBERS_PER_WORKSPACE, normalize_workspace_name
+from app.modules.identity.service.dto import (
+    MyWorkspaceDTO,
+    NewWorkspaceDTO,
+    UserDTO,
+    WorkspaceAccessDTO,
+    WorkspaceMemberDTO,
+)
 from app.modules.identity.service.ports.audit_events import AuditEvents
 from app.modules.identity.service.ports.rate_limiter import RateLimiter
 from app.modules.identity.service.ports.security_events import SecurityEvents
@@ -38,3 +48,18 @@ async def create_workspace(
         await uow.commit()
     audit.workspace_created(workspace.id, user.id)
     return MyWorkspaceDTO(workspace=workspace, role=WorkspaceRole.OWNER)
+
+
+async def get_workspace(access: WorkspaceAccessDTO, uow: UnitOfWork) -> MyWorkspaceDTO:
+    async with uow:
+        workspace = await uow.workspaces.get(access.workspace_id)
+    if workspace is None:
+        raise WorkspaceNotFoundError()
+    return MyWorkspaceDTO(workspace=workspace, role=access.role)
+
+
+async def list_members(
+    access: WorkspaceAccessDTO, uow: UnitOfWork, members_quota: int = MEMBERS_PER_WORKSPACE
+) -> list[WorkspaceMemberDTO]:
+    async with uow:
+        return await uow.memberships.list_members(access.workspace_id, limit=members_quota + 1)

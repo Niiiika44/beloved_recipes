@@ -1,10 +1,11 @@
+import uuid
 from collections.abc import AsyncIterator, Iterator, MutableMapping
 from typing import Any
 
 import httpx
 import pytest
 import structlog
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 
 from app.core.context import NO_REQUEST_ID, get_request_id
 from app.core.middleware import is_valid_request_id, request_context
@@ -25,6 +26,11 @@ def app() -> FastAPI:
     @application.post("/api/v1/recipes")
     async def create_recipe() -> dict[str, bool]:
         return {"created": True}
+
+    @application.get("/api/v1/workspaces/{workspace_id}")
+    async def read_workspace(workspace_id: str, request: Request) -> dict[str, str]:
+        request.state.workspace_id = uuid.UUID(workspace_id)
+        return {"id": workspace_id}
 
     @application.get("/boom")
     async def boom() -> None:
@@ -188,3 +194,21 @@ def test_request_id_outside_request_is_placeholder() -> None:
     structlog.contextvars.clear_contextvars()
 
     assert get_request_id() == NO_REQUEST_ID
+
+
+async def test_access_log_names_the_workspace_as_a_string(
+    client: httpx.AsyncClient, captured: list[MutableMapping[str, Any]]
+) -> None:
+    workspace_id = uuid.uuid7()
+
+    await client.get(f"/api/v1/workspaces/{workspace_id}")
+
+    assert _access(captured)["workspace_id"] == str(workspace_id)
+
+
+async def test_access_log_has_no_workspace_outside_workspace_routes(
+    client: httpx.AsyncClient, captured: list[MutableMapping[str, Any]]
+) -> None:
+    await client.post("/api/v1/recipes")
+
+    assert _access(captured)["workspace_id"] is None

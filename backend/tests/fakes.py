@@ -26,6 +26,7 @@ from app.modules.identity.service.dto import (
     SessionDTO,
     UserDTO,
     WorkspaceDTO,
+    WorkspaceMemberDTO,
 )
 from app.modules.identity.service.ports.email_job_repository import EmailJobRepository
 from app.modules.identity.service.ports.membership_repository import MembershipRepository
@@ -226,6 +227,10 @@ class FakeWorkspaces:
         self._uow.workspace_records[workspace.id] = workspace
         return workspace
 
+    async def get(self, workspace_id: uuid.UUID) -> WorkspaceDTO | None:
+        self._uow.record("get_workspace")
+        return self._uow.workspace_records.get(workspace_id)
+
 
 class FakeMemberships:
     def __init__(self, uow: FakeUnitOfWork) -> None:
@@ -244,6 +249,18 @@ class FakeMemberships:
     async def get_by_user(self, user_id: uuid.UUID) -> MembershipDTO | None:
         self._uow.record("get_by_user")
         return self._uow.membership_records.get(user_id)
+
+    async def get_role(self, workspace_id: uuid.UUID, user_id: uuid.UUID) -> WorkspaceRole | None:
+        self._uow.record("get_role")
+        membership = self._uow.membership_records.get(user_id)
+        if membership is None or membership.workspace_id != workspace_id:
+            return None
+        return membership.role
+
+    async def list_members(self, workspace_id: uuid.UUID, limit: int) -> list[WorkspaceMemberDTO]:
+        self._uow.record("list_members")
+        self._uow.member_limits.append(limit)
+        return self._uow.member_rows.get(workspace_id, [])[:limit]
 
 
 class FakeUnitOfWork:
@@ -264,6 +281,8 @@ class FakeUnitOfWork:
         self.membership_records = dict(memberships or {})
         self.workspace_records: dict[uuid.UUID, WorkspaceDTO] = {}
         self.membership_conflict = False
+        self.member_rows: dict[uuid.UUID, list[WorkspaceMemberDTO]] = {}
+        self.member_limits: list[int] = []
         self.releases = dict(releases or {})
         self.active = False
         self.commits = 0

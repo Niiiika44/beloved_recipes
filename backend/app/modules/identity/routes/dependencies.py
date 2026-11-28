@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import Depends, Request
 from redis.asyncio import Redis
@@ -17,7 +18,7 @@ from app.modules.identity.infrastructure.structlog_audit_events import Structlog
 from app.modules.identity.infrastructure.structlog_security_events import StructlogSecurityEvents
 from app.modules.identity.infrastructure.uow import SqlAlchemyUnitOfWork
 from app.modules.identity.service.auth import authenticate
-from app.modules.identity.service.dto import UserDTO
+from app.modules.identity.service.dto import UserDTO, WorkspaceAccessDTO
 from app.modules.identity.service.google_login import GoogleLoginService
 from app.modules.identity.service.nicknames import ensure_nickname
 from app.modules.identity.service.password_change import PasswordChangeService
@@ -34,6 +35,7 @@ from app.modules.identity.service.ports.security_events import SecurityEvents
 from app.modules.identity.service.ports.session_store import SessionStore
 from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 from app.modules.identity.service.registration import RegistrationService
+from app.modules.identity.service.workspace_access import resolve_access
 
 
 def get_session_store(
@@ -92,6 +94,17 @@ async def require_nickname(
     ],
 ) -> UserDTO:
     return ensure_nickname(user)
+
+
+async def require_workspace_member(
+    workspace_id: UUID,
+    request: Request,
+    user: Annotated[UserDTO, Depends(require_nickname)],
+    uow: Annotated[UnitOfWork, Depends(get_uow)],
+) -> WorkspaceAccessDTO:
+    access = await resolve_access(user, workspace_id, uow)
+    request.state.workspace_id = access.workspace_id
+    return access
 
 
 async def get_password_hasher(request: Request) -> PasswordHasher:

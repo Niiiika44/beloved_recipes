@@ -9,17 +9,25 @@ from app.modules.identity.routes.dependencies import (
     get_security_events,
     get_uow,
     require_nickname,
+    require_workspace_member,
 )
 from app.modules.identity.routes.schemas.workspaces import (
     CreateWorkspaceRequest,
     WorkspaceDetailResponse,
+    WorkspaceMemberResponse,
+    WorkspaceMembersResponse,
 )
-from app.modules.identity.service.dto import NewWorkspaceDTO, UserDTO
+from app.modules.identity.service.dto import (
+    MyWorkspaceDTO,
+    NewWorkspaceDTO,
+    UserDTO,
+    WorkspaceAccessDTO,
+)
 from app.modules.identity.service.ports.audit_events import AuditEvents
 from app.modules.identity.service.ports.rate_limiter import RateLimiter
 from app.modules.identity.service.ports.security_events import SecurityEvents
 from app.modules.identity.service.ports.unit_of_work import UnitOfWork
-from app.modules.identity.service.workspaces import create_workspace
+from app.modules.identity.service.workspaces import create_workspace, get_workspace, list_members
 
 router = APIRouter(
     prefix=WORKSPACES_PATH,
@@ -29,6 +37,16 @@ router = APIRouter(
         403: {"description": "Nickname is not set yet"},
     },
 )
+
+
+def _detail(my_workspace: MyWorkspaceDTO) -> WorkspaceDetailResponse:
+    return WorkspaceDetailResponse(
+        id=my_workspace.workspace.id,
+        name=my_workspace.workspace.name,
+        theme=my_workspace.workspace.theme,
+        role=my_workspace.role,
+        created_at=my_workspace.workspace.created_at,
+    )
 
 
 @router.post(
@@ -63,10 +81,56 @@ async def post_workspace(
     )
     response.headers["Cache-Control"] = "no-store"
     response.headers["Location"] = f"{API_V1_PREFIX}{WORKSPACES_PATH}/{created.workspace.id}"
-    return WorkspaceDetailResponse(
-        id=created.workspace.id,
-        name=created.workspace.name,
-        theme=created.workspace.theme,
-        role=created.role,
-        created_at=created.workspace.created_at,
+    return _detail(created)
+
+
+@router.get(
+    "/{workspace_id}",
+    response_model=WorkspaceDetailResponse,
+    summary="Get a workspace the current user belongs to",
+    responses={
+        404: {"description": "No such workspace, or the user is not its member"},
+        422: {"description": "Workspace id is not a UUID"},
+        503: {"description": "Session store is unavailable"},
+    },
+)
+async def get_workspace_detail(
+    response: Response,
+    access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
+    uow: Annotated[UnitOfWork, Depends(get_uow)],
+) -> WorkspaceDetailResponse:
+    my_workspace = await get_workspace(access=access, uow=uow)
+    response.headers["Cache-Control"] = "no-store"
+    return _detail(my_workspace)
+
+
+@router.get(
+    "/{workspace_id}/members",
+    response_model=WorkspaceMembersResponse,
+    summary="List members of a workspace the current user belongs to",
+    responses={
+        404: {"description": "No such workspace, or the user is not its member"},
+        422: {"description": "Workspace id is not a UUID"},
+        503: {"description": "Session store is unavailable"},
+    },
+)
+async def get_workspace_members(
+    response: Response,
+    access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
+    uow: Annotated[UnitOfWork, Depends(get_uow)],
+) -> WorkspaceMembersResponse:
+    members = await list_members(access=access, uow=uow)
+    response.headers["Cache-Control"] = "no-store"
+    return WorkspaceMembersResponse(
+        items=[
+            WorkspaceMemberResponse(
+                user_id=member.user_id,
+                nickname=member.nickname,
+                display_name=member.display_name,
+                avatar_url=member.avatar_url,
+                role=member.role,
+                joined_at=member.joined_at,
+            )
+            for member in members
+        ]
     )

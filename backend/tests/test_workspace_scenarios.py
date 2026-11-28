@@ -15,6 +15,7 @@ from app.modules.identity.domain.enums import WorkspaceRole, WorkspaceTheme
 from app.modules.identity.domain.exceptions import (
     AlreadyInWorkspaceError,
     InvalidWorkspaceNameError,
+    WorkspaceNotFoundError,
 )
 from app.modules.identity.domain.limits import WORKSPACE_CREATE_LIMIT
 from app.modules.identity.service.dto import (
@@ -22,10 +23,12 @@ from app.modules.identity.service.dto import (
     MyWorkspaceDTO,
     NewWorkspaceDTO,
     UserDTO,
+    WorkspaceAccessDTO,
     WorkspaceDTO,
+    WorkspaceMemberDTO,
 )
 from app.modules.identity.service.ports.audit_events import AuditEvents
-from app.modules.identity.service.workspaces import create_workspace
+from app.modules.identity.service.workspaces import create_workspace, get_workspace, list_members
 
 ELSEWHERE = MembershipDTO(
     workspace_id=uuid.UUID("01900000-0000-7000-8000-0000000000bb"),
@@ -218,3 +221,81 @@ async def test_theme_is_taken_from_the_request(theme: WorkspaceTheme) -> None:
     created = await world.create(user, theme=theme)
 
     assert created.workspace.theme == theme
+
+
+def _access(role: WorkspaceRole = WorkspaceRole.MEMBER) -> WorkspaceAccessDTO:
+    return WorkspaceAccessDTO(workspace_id=uuid.uuid7(), user_id=uuid.uuid7(), role=role)
+
+
+def _stored(uow: FakeUnitOfWork, workspace_id: uuid.UUID) -> WorkspaceDTO:
+    workspace = WorkspaceDTO(
+        id=workspace_id, name="Дом", theme=WorkspaceTheme.DARK, created_at=WORKSPACE_CREATED_AT
+    )
+    uow.workspace_records[workspace_id] = workspace
+    return workspace
+
+
+def _members(count: int) -> list[WorkspaceMemberDTO]:
+    return [
+        WorkspaceMemberDTO(
+            user_id=uuid.uuid7(),
+            nickname=f"cook_{index}",
+            display_name=f"Cook {index}",
+            avatar_url=None,
+            role=WorkspaceRole.OWNER if index == 0 else WorkspaceRole.MEMBER,
+            joined_at=WORKSPACE_CREATED_AT,
+        )
+        for index in range(count)
+    ]
+
+
+@pytest.mark.parametrize("role", list(WorkspaceRole))
+async def test_workspace_is_returned_with_the_role_from_access(role: WorkspaceRole) -> None:
+    access = _access(role)
+    uow = FakeUnitOfWork()
+    workspace = _stored(uow, access.workspace_id)
+
+    found = await get_workspace(access, uow)
+
+    assert found == MyWorkspaceDTO(workspace=workspace, role=role)
+    assert uow.calls == ["get_workspace"]
+    assert uow.commits == 0
+
+
+async def test_workspace_deleted_after_the_access_check_is_not_found() -> None:
+    uow = FakeUnitOfWork()
+
+    with pytest.raises(WorkspaceNotFoundError):
+        await get_workspace(_access(), uow)
+
+
+async def test_members_are_listed_for_the_accessed_workspace() -> None:
+    access = _access()
+    uow = FakeUnitOfWork()
+    members = _members(3)
+    uow.member_rows[access.workspace_id] = members
+    uow.member_rows[uuid.uuid7()] = _members(2)
+
+    found = await list_members(access, uow)
+
+    assert found == members
+    assert uow.commits == 0
+
+
+async def test_members_list_is_bounded_by_the_quota_plus_one() -> None:
+    uow = FakeUnitOfWork()
+
+    await list_members(_access(), uow)
+
+    assert uow.member_limits == [11]
+
+
+async def test_members_list_bound_follows_the_given_quota() -> None:
+    access = _access()
+    uow = FakeUnitOfWork()
+    uow.member_rows[access.workspace_id] = _members(5)
+
+    found = await list_members(access, uow, members_quota=2)
+
+    assert uow.member_limits == [3]
+    assert len(found) == 3

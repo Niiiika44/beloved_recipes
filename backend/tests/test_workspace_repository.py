@@ -2,7 +2,7 @@ import asyncio
 import contextlib
 import uuid
 from collections.abc import AsyncIterator
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Self
 
 import pytest
@@ -23,6 +23,7 @@ from app.modules.identity.service.dto import (
     MyWorkspaceDTO,
     NewWorkspaceDTO,
     WorkspaceDTO,
+    WorkspaceMemberDTO,
 )
 from app.modules.identity.service.ports.membership_repository import MembershipRepository
 from app.modules.identity.service.workspaces import create_workspace
@@ -38,9 +39,13 @@ async def session(migrated_schema: None) -> AsyncIterator[AsyncSession]:
     await dispose_engine()
 
 
-async def _user(session: AsyncSession) -> User:
+async def _user(session: AsyncSession, **overrides: Any) -> User:
     suffix = uuid.uuid4().hex[:8]
-    user = User(email=f"cook-{suffix}@example.com", display_name=f"Cook {suffix}")
+    values: dict[str, Any] = {
+        "email": f"cook-{suffix}@example.com",
+        "display_name": f"Cook {suffix}",
+    }
+    user = User(**(values | overrides))
     session.add(user)
     await session.flush()
     return user
@@ -280,6 +285,12 @@ class MeetingMemberships:
     async def get_by_user(self, user_id: uuid.UUID) -> MembershipDTO | None:
         return await self._inner.get_by_user(user_id)
 
+    async def get_role(self, workspace_id: uuid.UUID, user_id: uuid.UUID) -> WorkspaceRole | None:
+        return await self._inner.get_role(workspace_id, user_id)
+
+    async def list_members(self, workspace_id: uuid.UUID, limit: int) -> list[WorkspaceMemberDTO]:
+        return await self._inner.list_members(workspace_id, limit)
+
 
 class MeetingUnitOfWork(SqlAlchemyUnitOfWork):
     def __init__(
@@ -337,3 +348,166 @@ async def test_two_creations_meeting_at_the_insert_make_one_workspace(
     async with committing_factory() as session:
         assert await session.scalar(select(func.count()).select_from(Workspace)) == 1
         assert await session.scalar(select(func.count()).select_from(Membership)) == 1
+
+
+JANUARY = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
+
+async def _join_at(
+    session: AsyncSession,
+    user: User,
+    workspace: Workspace,
+    role: WorkspaceRole,
+    joined_at: datetime,
+) -> None:
+    session.add(
+        Membership(user_id=user.id, workspace_id=workspace.id, role=role, joined_at=joined_at)
+    )
+    await session.flush()
+
+
+async def test_get_returns_the_workspace(session: AsyncSession) -> None:
+    repository = SqlWorkspaceRepository(session)
+    created = await repository.create("Дом", WorkspaceTheme.PINK)
+    session.expunge_all()
+
+    found = await repository.get(created.id)
+
+    assert found == created
+    assert type(found) is WorkspaceDTO
+
+
+async def test_get_unknown_workspace_returns_none(session: AsyncSession) -> None:
+    repository = SqlWorkspaceRepository(session)
+    await repository.create("Дом", WorkspaceTheme.PINK)
+
+    assert await repository.get(uuid.uuid7()) is None
+
+
+async def test_get_refuses_a_theme_unknown_to_the_code(session: AsyncSession) -> None:
+    repository = SqlWorkspaceRepository(session)
+    created = await repository.create("Дом", WorkspaceTheme.PINK)
+    await session.execute(
+        text("UPDATE workspaces SET theme = 'neon' WHERE id = :id"), {"id": created.id}
+    )
+    session.expunge_all()
+
+    with pytest.raises(ValueError, match="neon"):
+        await repository.get(created.id)
+
+
+@pytest.mark.parametrize("role", list(WorkspaceRole))
+async def test_get_role_returns_the_members_role(
+    session: AsyncSession, role: WorkspaceRole
+) -> None:
+    user = await _user(session)
+    workspace = await _workspace_with(session, user, role)
+
+    assert await SqlMembershipRepository(session).get_role(workspace.id, user.id) == role
+
+
+async def test_get_role_in_another_workspace_is_none(session: AsyncSession) -> None:
+    user = await _user(session)
+    await _workspace_with(session, user, WorkspaceRole.OWNER)
+    foreign = await _workspace_with(session, await _user(session), WorkspaceRole.OWNER)
+
+    assert await SqlMembershipRepository(session).get_role(foreign.id, user.id) is None
+
+
+async def test_get_role_of_user_without_workspace_is_none(session: AsyncSession) -> None:
+    workspace = await _workspace_with(session, await _user(session), WorkspaceRole.OWNER)
+    outsider = await _user(session)
+
+    assert await SqlMembershipRepository(session).get_role(workspace.id, outsider.id) is None
+
+
+async def test_members_carry_their_profile_and_role(session: AsyncSession) -> None:
+    owner = await _user(session, nickname="anna", avatar_url="https://example.com/a.png")
+    workspace = Workspace(name="Дом")
+    session.add(workspace)
+    await session.flush()
+    await _join_at(session, owner, workspace, WorkspaceRole.OWNER, JANUARY)
+    member = await _user(session)
+    await _join_at(session, member, workspace, WorkspaceRole.MEMBER, JANUARY + timedelta(days=1))
+
+    found = await SqlMembershipRepository(session).list_members(workspace.id, limit=11)
+
+    assert found == [
+        WorkspaceMemberDTO(
+            user_id=owner.id,
+            nickname="anna",
+            display_name=owner.display_name,
+            avatar_url="https://example.com/a.png",
+            role=WorkspaceRole.OWNER,
+            joined_at=JANUARY,
+        ),
+        WorkspaceMemberDTO(
+            user_id=member.id,
+            nickname=None,
+            display_name=member.display_name,
+            avatar_url=None,
+            role=WorkspaceRole.MEMBER,
+            joined_at=JANUARY + timedelta(days=1),
+        ),
+    ]
+
+
+async def test_members_are_listed_in_the_order_they_joined(session: AsyncSession) -> None:
+    workspace = Workspace(name="Дом")
+    session.add(workspace)
+    await session.flush()
+    users = [await _user(session) for _ in range(3)]
+    for user, day in zip(users, (2, 0, 1), strict=True):
+        role = WorkspaceRole.OWNER if day == 0 else WorkspaceRole.MEMBER
+        await _join_at(session, user, workspace, role, JANUARY + timedelta(days=day))
+
+    found = await SqlMembershipRepository(session).list_members(workspace.id, limit=11)
+
+    assert [member.user_id for member in found] == [users[1].id, users[2].id, users[0].id]
+
+
+async def test_members_who_joined_together_are_ordered_by_id(session: AsyncSession) -> None:
+    workspace = Workspace(name="Дом")
+    session.add(workspace)
+    await session.flush()
+    users = [await _user(session) for _ in range(3)]
+    for user in reversed(users):
+        await _join_at(session, user, workspace, WorkspaceRole.MEMBER, JANUARY)
+
+    found = await SqlMembershipRepository(session).list_members(workspace.id, limit=11)
+
+    assert [member.user_id for member in found] == sorted(user.id for user in users)
+
+
+async def test_members_list_stops_at_the_limit(session: AsyncSession) -> None:
+    workspace = Workspace(name="Дом")
+    session.add(workspace)
+    await session.flush()
+    users = [await _user(session) for _ in range(3)]
+    for day, user in enumerate(users):
+        await _join_at(
+            session, user, workspace, WorkspaceRole.MEMBER, JANUARY + timedelta(days=day)
+        )
+
+    found = await SqlMembershipRepository(session).list_members(workspace.id, limit=2)
+
+    assert [member.user_id for member in found] == [users[0].id, users[1].id]
+
+
+async def test_members_of_other_workspaces_are_not_listed(session: AsyncSession) -> None:
+    own = await _workspace_with(session, await _user(session), WorkspaceRole.OWNER)
+    await _workspace_with(session, await _user(session), WorkspaceRole.OWNER)
+
+    found = await SqlMembershipRepository(session).list_members(own.id, limit=11)
+
+    assert len(found) == 1
+
+
+async def test_members_are_read_in_one_query(session: AsyncSession) -> None:
+    workspace = await _workspace_with(session, await _user(session), WorkspaceRole.OWNER)
+    session.expunge_all()
+    statements = _count_statements(session)
+
+    await SqlMembershipRepository(session).list_members(workspace.id, limit=11)
+
+    assert len(statements) == 1

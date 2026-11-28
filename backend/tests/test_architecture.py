@@ -222,3 +222,28 @@ def test_service_dtos_are_frozen(module: str) -> None:
 
     assert dtos
     assert [dto.__name__ for dto in dtos if _accepts_assignment(dto)] == []
+
+
+ACCESS_CHECK = MODULES / "identity" / "service" / "workspace_access.py"
+
+
+def _workspace_access_builders(paths: Iterable[Path]) -> list[str]:
+    return sorted(
+        f"{path.relative_to(BACKEND)}:{node.lineno}"
+        for path in paths
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name | ast.Attribute)
+        and (node.func.id if isinstance(node.func, ast.Name) else node.func.attr)
+        == "WorkspaceAccessDTO"
+    )
+
+
+def test_workspace_access_is_built_only_by_the_access_check() -> None:
+    others = [path for path in (BACKEND / "app").rglob("*.py") if path != ACCESS_CHECK]
+
+    assert _workspace_access_builders(others) == []
+
+
+def test_access_check_is_where_workspace_access_is_built() -> None:
+    assert _workspace_access_builders([ACCESS_CHECK]) != []

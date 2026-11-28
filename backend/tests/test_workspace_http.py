@@ -2,7 +2,7 @@ import asyncio
 import json
 import uuid
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -344,3 +344,195 @@ def test_openapi_documents_workspace_creation(app: FastAPI) -> None:
     assert operation["summary"]
     assert operation["tags"] == ["workspaces"]
     assert {"201", "401", "403", "409", "422", "429", "503"} <= set(operation["responses"])
+
+
+def _without_request(body: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in body.items() if key not in {"request_id", "instance"}}
+
+
+async def _member_of(workspace_id: str, user: User, joined_at: datetime | None = None) -> None:
+    async with get_session_factory()() as session:
+        session.add(
+            Membership(
+                user_id=user.id,
+                workspace_id=uuid.UUID(workspace_id),
+                role=WorkspaceRole.MEMBER,
+                joined_at=joined_at or datetime.now(UTC),
+            )
+        )
+        await session.commit()
+
+
+async def _own_workspace(client: httpx.AsyncClient, user: User, **body: Any) -> dict[str, Any]:
+    response = await _create(client, await _signed_in(user), {"name": "Дом", **body})
+    assert response.status_code == 201
+    created: dict[str, Any] = response.json()
+    return created
+
+
+async def test_owner_reads_their_workspace(client: httpx.AsyncClient) -> None:
+    owner = await _user()
+    created = await _own_workspace(client, owner, theme="pink")
+
+    response = await client.get(f"{WORKSPACES}/{created['id']}", headers=await _signed_in(owner))
+
+    assert response.status_code == 200
+    assert response.json() == created
+    assert response.headers["cache-control"] == "no-store"
+
+
+async def test_location_of_a_new_workspace_leads_to_it(client: httpx.AsyncClient) -> None:
+    owner = await _user()
+    headers = await _signed_in(owner)
+    created = await _create(client, headers)
+
+    response = await client.get(created.headers["location"], headers=headers)
+
+    assert response.status_code == 200
+    assert response.json() == created.json()
+
+
+async def test_member_reads_the_workspace_with_their_own_role(client: httpx.AsyncClient) -> None:
+    created = await _own_workspace(client, await _user())
+    member = await _user("boris")
+    await _member_of(created["id"], member)
+
+    response = await client.get(f"{WORKSPACES}/{created['id']}", headers=await _signed_in(member))
+
+    assert response.status_code == 200
+    assert response.json()["role"] == "member"
+    assert response.json()["id"] == created["id"]
+
+
+@pytest.mark.parametrize("suffix", ["", "/members"], ids=["workspace", "members"])
+async def test_foreign_workspace_looks_like_a_missing_one(
+    client: httpx.AsyncClient, suffix: str
+) -> None:
+    foreign = await _own_workspace(client, await _user())
+    outsider = await _user("boris")
+    await _own_workspace(client, outsider)
+    headers = await _signed_in(outsider)
+
+    to_foreign = await client.get(f"{WORKSPACES}/{foreign['id']}{suffix}", headers=headers)
+    to_missing = await client.get(f"{WORKSPACES}/{uuid.uuid7()}{suffix}", headers=headers)
+
+    assert to_foreign.status_code == 404
+    assert to_missing.status_code == 404
+    assert to_foreign.json()["type"] == "/problems/workspace-not-found"
+    assert _without_request(to_foreign.json()) == _without_request(to_missing.json())
+    assert set(to_foreign.headers) == set(to_missing.headers)
+
+
+async def test_user_without_workspace_gets_not_found(client: httpx.AsyncClient) -> None:
+    foreign = await _own_workspace(client, await _user())
+
+    response = await client.get(
+        f"{WORKSPACES}/{foreign['id']}", headers=await _signed_in(await _user("boris"))
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize("suffix", ["", "/members"], ids=["workspace", "members"])
+async def test_malformed_workspace_id_is_422(client: httpx.AsyncClient, suffix: str) -> None:
+    headers = await _signed_in(await _user())
+
+    response = await client.get(f"{WORKSPACES}/not-a-uuid{suffix}", headers=headers)
+
+    assert response.status_code == 422
+    assert response.json()["type"] == "/problems/validation-error"
+    assert [error["loc"] for error in response.json()["errors"]] == [["path", "workspace_id"]]
+
+
+async def test_malformed_workspace_id_without_session_is_401(client: httpx.AsyncClient) -> None:
+    response = await client.get(f"{WORKSPACES}/not-a-uuid")
+
+    assert response.status_code == 401
+
+
+async def test_reading_without_session_is_401(client: httpx.AsyncClient) -> None:
+    created = await _own_workspace(client, await _user())
+
+    response = await client.get(f"{WORKSPACES}/{created['id']}")
+
+    assert response.status_code == 401
+
+
+async def test_member_without_nickname_is_403(client: httpx.AsyncClient) -> None:
+    created = await _own_workspace(client, await _user())
+    nameless = await _user(nickname=None)
+    await _member_of(created["id"], nameless)
+
+    response = await client.get(f"{WORKSPACES}/{created['id']}", headers=await _signed_in(nameless))
+
+    assert response.status_code == 403
+    assert response.json()["type"] == "/problems/nickname-required"
+
+
+async def test_members_are_listed_in_join_order_without_email(client: httpx.AsyncClient) -> None:
+    owner = await _user()
+    created = await _own_workspace(client, owner)
+    member = await _user("boris")
+    await _member_of(created["id"], member, joined_at=datetime.now(UTC) + timedelta(minutes=5))
+
+    response = await client.get(
+        f"{WORKSPACES}/{created['id']}/members", headers=await _signed_in(member)
+    )
+
+    body = response.json()
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert set(body) == {"items"}
+    assert [item["user_id"] for item in body["items"]] == [str(owner.id), str(member.id)]
+    assert [item["role"] for item in body["items"]] == ["owner", "member"]
+    for item in body["items"]:
+        assert set(item) == {
+            "user_id",
+            "nickname",
+            "display_name",
+            "avatar_url",
+            "role",
+            "joined_at",
+        }
+    assert body["items"][0]["nickname"] == owner.nickname
+    assert body["items"][0]["display_name"] == owner.display_name
+    assert owner.email not in response.text
+    assert member.email not in response.text
+
+
+async def test_access_log_names_the_workspace(client: httpx.AsyncClient) -> None:
+    owner = await _user()
+    created = await _own_workspace(client, owner)
+    headers = await _signed_in(owner)
+
+    with structlog.testing.capture_logs() as records:
+        await client.get(f"{WORKSPACES}/{created['id']}/members", headers=headers)
+
+    [access] = [record for record in records if record["event"] == "http.requested"]
+    assert access["workspace_id"] == created["id"]
+    assert access["user_id"] == str(owner.id)
+
+
+async def test_access_log_without_workspace_access_has_no_workspace(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await _signed_in(await _user())
+
+    with structlog.testing.capture_logs() as records:
+        await client.get(f"{WORKSPACES}/{uuid.uuid7()}", headers=headers)
+
+    [access] = [record for record in records if record["event"] == "http.requested"]
+    assert access["workspace_id"] is None
+
+
+@pytest.mark.parametrize("suffix", ["", "/members"], ids=["workspace", "members"])
+def test_openapi_documents_workspace_reading(app: FastAPI, suffix: str) -> None:
+    operation = app.openapi()["paths"][f"{WORKSPACES}/{{workspace_id}}{suffix}"]["get"]
+
+    assert operation["summary"]
+    assert operation["tags"] == ["workspaces"]
+    assert {"200", "401", "403", "404", "422"} <= set(operation["responses"])
+    [parameter] = operation["parameters"]
+    assert parameter["name"] == "workspace_id"
+    assert parameter["in"] == "path"
+    assert parameter["schema"]["format"] == "uuid"

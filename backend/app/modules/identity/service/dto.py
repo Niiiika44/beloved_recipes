@@ -58,6 +58,23 @@ class NewWorkspaceDTO:
 
 
 @dataclass(frozen=True, slots=True)
+class WorkspaceAccessDTO:
+    workspace_id: UUID
+    user_id: UUID
+    role: WorkspaceRole
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceMemberDTO:
+    user_id: UUID
+    nickname: str | None
+    display_name: str
+    avatar_url: str | None
+    role: WorkspaceRole
+    joined_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class ProfileChangesDTO:
     nickname: str | None = None
 

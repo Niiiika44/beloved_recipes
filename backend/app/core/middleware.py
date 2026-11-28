@@ -34,6 +34,7 @@ async def request_context(request: Request, call_next: RequestResponseEndpoint) 
         duration_ms = (time.perf_counter() - start) * 1000
         route = getattr(request.scope.get("route"), "path", None) or "<unmatched>"
         user_id = getattr(request.state, "user_id", None)
+        workspace_id = getattr(request.state, "workspace_id", None)
         logger.info(
             "http.requested",
             method=request.method,
@@ -41,4 +42,5 @@ async def request_context(request: Request, call_next: RequestResponseEndpoint) 
             status=status,
             duration_ms=duration_ms,
             user_id=str(user_id) if user_id is not None else None,
+            workspace_id=str(workspace_id) if workspace_id is not None else None,
         )

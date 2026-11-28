@@ -1,3 +1,6 @@
+from uuid import UUID
+
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,3 +25,11 @@ class SqlWorkspaceRepository:
         query = insert(Workspace).values(name=name, theme=theme.value).returning(Workspace)
         result = await self._session.execute(query)
         return self._to_dto(result.scalar_one())
+
+    async def get(self, workspace_id: UUID) -> WorkspaceDTO | None:
+        query = select(Workspace).where(Workspace.id == workspace_id)
+        result = await self._session.execute(query)
+        workspace = result.scalar_one_or_none()
+        if workspace is None:
+            return None
+        return self._to_dto(workspace)

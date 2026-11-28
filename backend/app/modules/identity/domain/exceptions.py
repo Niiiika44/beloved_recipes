@@ -6,6 +6,7 @@ from app.core.exceptions import (
     FieldError,
     InvalidInputError,
     NotAuthenticatedError,
+    NotFoundError,
     PermissionDeniedError,
 )
 from app.modules.identity.domain.text import LineProblem
@@ -133,3 +134,10 @@ class AlreadyInWorkspaceError(ConflictError):
 
     def __init__(self) -> None:
         super().__init__("Leave the current workspace first")
+
+
+class WorkspaceNotFoundError(NotFoundError):
+    code = "workspace_not_found"
+
+    def __init__(self) -> None:
+        super().__init__("Workspace is not found")
