@@ -103,7 +103,7 @@ async def _user(**overrides: Any) -> User:
 
 async def _join(user: User, role: WorkspaceRole, name: str = "Sunday dinners") -> Workspace:
     async with get_session_factory()() as session:
-        workspace = Workspace(name=name, owner_id=user.id)
+        workspace = Workspace(name=name)
         session.add(workspace)
         await session.flush()
         session.add(Membership(user_id=user.id, workspace_id=workspace.id, role=role))

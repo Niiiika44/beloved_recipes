@@ -93,7 +93,7 @@ async def test_empty_changes_return_profile_untouched() -> None:
     found = await _update(user, None, uow, limiter)
 
     assert found == user
-    assert uow.calls == ["get_membership"]
+    assert uow.calls == ["get_by_user"]
     assert limiter.hits == []
 
 
@@ -126,7 +126,7 @@ async def test_first_nickname_follows_the_safe_order() -> None:
     await _update(user, "anna", uow, limiter)
 
     assert uow.calls == [
-        "get_membership",
+        "get_by_user",
         "get_for_update",
         "lock",
         "get_owner",
@@ -172,7 +172,7 @@ async def test_change_follows_the_safe_order() -> None:
     await _update(user, "boris", uow, limiter)
 
     assert uow.calls == [
-        "get_membership",
+        "get_by_user",
         "get_for_update",
         "lock",
         "get_owner",
@@ -192,7 +192,7 @@ async def test_same_nickname_changes_nothing(raw: str) -> None:
     found = await _update(user, raw, uow, limiter)
 
     assert found == user
-    assert uow.calls == ["get_membership"]
+    assert uow.calls == ["get_by_user"]
     assert limiter.hits == []
 
 
@@ -237,7 +237,7 @@ async def test_nickname_already_set_by_parallel_request_changes_nothing() -> Non
 async def test_user_deleted_after_authentication_is_rejected() -> None:
     ghost = make_user(nickname="anna")
     uow, limiter = _world()
-    uow.memberships[ghost.id] = MEMBERSHIP
+    uow.membership_records[ghost.id] = MEMBERSHIP
 
     with pytest.raises(NotAuthenticatedError):
         await _update(ghost, "boris", uow, limiter)

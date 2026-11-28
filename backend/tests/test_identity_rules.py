@@ -20,13 +20,14 @@ from app.core.exceptions import (
 from app.modules.identity.domain.emails import email_fingerprint
 from app.modules.identity.domain.enums import LoginMethod, TokenPurpose
 from app.modules.identity.domain.exceptions import (
-    DisplayNameProblem,
+    AlreadyInWorkspaceError,
     EmailConflictError,
     EmailNotVerifiedError,
     InvalidCredentialsError,
     InvalidDisplayNameError,
     InvalidNicknameError,
     InvalidTokenError,
+    InvalidWorkspaceNameError,
     NicknameProblem,
     NicknameRequiredError,
     NicknameTakenError,
@@ -41,6 +42,7 @@ from app.modules.identity.domain.limits import (
     REGISTRATION_IP_LIMIT,
     RESEND_CONFIRMATION_EMAIL_LIMIT,
     RESEND_CONFIRMATION_IP_LIMIT,
+    WORKSPACE_CREATE_LIMIT,
     RateLimit,
 )
 from app.modules.identity.domain.mail import (
@@ -58,6 +60,11 @@ from app.modules.identity.domain.nicknames import (
 from app.modules.identity.domain.passwords import normalize_password
 from app.modules.identity.domain.profile import normalize_display_name
 from app.modules.identity.domain.redirects import safe_next
+from app.modules.identity.domain.text import LineProblem, line_problem, normalize_line
+from app.modules.identity.domain.workspaces import (
+    WORKSPACE_NAME_MAX_LENGTH,
+    normalize_workspace_name,
+)
 
 
 @pytest.mark.parametrize(
@@ -432,11 +439,126 @@ def test_display_name_is_rejected_with_reason(raw: str, reason: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("  Дом  ", "Дом"),
+        ("\tДом\n", "Дом"),
+        ("и\u0306", "й"),
+        ("e\u0301", "\u00e9"),
+        ("½ ²", "½ ²"),
+        ("ﬁ", "ﬁ"),
+        ("ＤＯＭ", "ＤＯＭ"),
+    ],
+    ids=[
+        "spaces",
+        "tab_and_newline",
+        "decomposed_i",
+        "decomposed_e",
+        "fractions",
+        "ligature",
+        "full_width",
+    ],
+)
+def test_line_is_composed_and_trimmed_without_compatibility_folding(
+    raw: str, expected: str
+) -> None:
+    assert normalize_line(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("line", "problem"),
+    [
+        ("", "empty"),
+        ("я" * 11, "too_long"),
+        ("Дом\x00", "bad_characters"),
+        ("Дом\tкухня", "bad_characters"),
+        ("Дом\nкухня", "bad_characters"),
+        ("moc\u202e.live", "bad_characters"),
+        ("Дом\u2066кухня", "bad_characters"),
+        ("Дом\u200bкухня", "bad_characters"),
+    ],
+    ids=["empty", "too_long", "null", "tab", "newline", "rlo", "isolate", "zero_width_space"],
+)
+def test_line_problem_names_the_broken_rule(line: str, problem: str) -> None:
+    assert line_problem(line, max_length=10) == problem
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["я", "я" * 10, "Шеф \U0001f469\u200d\U0001f373", "Дом 2"],
+    ids=["one", "at_limit", "zwj_emoji", "digits"],
+)
+def test_acceptable_line_has_no_problem(line: str) -> None:
+    assert line_problem(line, max_length=10) is None
+
+
+def test_display_name_is_composed_to_nfc() -> None:
+    assert normalize_display_name("  и\u0306  ") == "й"
+
+
+def test_display_name_length_is_counted_after_composition() -> None:
+    decomposed = "и\u0306" * 100
+
+    assert normalize_display_name(decomposed) == "й" * 100
+
+
+def test_display_name_keeps_compatibility_characters() -> None:
+    assert normalize_display_name("Повар ½") == "Повар ½"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("  Дом  ", "Дом"),
+        (
+            "Кухня \U0001f468\u200d\U0001f469\u200d\U0001f467",
+            "Кухня \U0001f468\u200d\U0001f469\u200d\U0001f467",
+        ),
+        ("я" * 100, "я" * 100),
+        ("и\u0306" * 100, "й" * 100),
+        ("Обед на ½", "Обед на ½"),
+    ],
+    ids=["spaces", "zwj_family", "at_limit", "decomposed_at_limit", "fraction"],
+)
+def test_workspace_name_is_normalized(raw: str, expected: str) -> None:
+    assert normalize_workspace_name(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "reason"),
+    [
+        ("", "empty"),
+        ("   ", "empty"),
+        ("я" * 101, "too_long"),
+        ("Дом\tкухня", "bad_characters"),
+        ("Дом\nкухня", "bad_characters"),
+        ("moc\u202e.live", "bad_characters"),
+    ],
+    ids=["empty", "spaces_only", "too_long", "tab", "newline", "rlo"],
+)
+def test_workspace_name_is_rejected_with_reason(raw: str, reason: str) -> None:
+    with pytest.raises(InvalidWorkspaceNameError) as excinfo:
+        normalize_workspace_name(raw)
+
+    assert excinfo.value.reason == reason
+    assert excinfo.value.field == "name"
+
+
+def test_workspace_name_limit_matches_the_decision_log() -> None:
+    assert WORKSPACE_NAME_MAX_LENGTH == 100
+
+
+def test_workspace_create_limit_is_three_per_day() -> None:
+    assert RateLimit(limit=3, window=timedelta(days=1)) == WORKSPACE_CREATE_LIMIT
+
+
+@pytest.mark.parametrize(
     ("messages", "problems"),
     [
         (InvalidNicknameError.messages, NicknameProblem),
         (WeakPasswordError.messages, PasswordProblem),
-        (InvalidDisplayNameError.messages, DisplayNameProblem),
+        (InvalidDisplayNameError.messages, LineProblem),
+        (InvalidWorkspaceNameError.messages, LineProblem),
     ],
 )
 def test_every_reason_has_a_message(messages: Mapping[str, str], problems: object) -> None:
@@ -456,6 +578,8 @@ def test_every_reason_has_a_message(messages: Mapping[str, str], problems: objec
         (InvalidTokenError(), InvalidInputError, "token_invalid", 422),
         (PasswordNotSetError(), ConflictError, "password_not_set", 409),
         (EmailConflictError(), ConflictError, "email_conflict", 409),
+        (InvalidWorkspaceNameError("too_long"), FieldError, "workspace_name_invalid", 422),
+        (AlreadyInWorkspaceError(), ConflictError, "already_in_workspace", 409),
     ],
 )
 def test_identity_error_has_category_code_and_status(

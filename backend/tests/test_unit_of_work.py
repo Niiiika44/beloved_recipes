@@ -3,12 +3,13 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
-from sqlalchemy import event, text
+from sqlalchemy import event, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from app.core.db import dispose_engine, get_engine, get_session_factory
-from app.modules.identity.infrastructure.models import User
+from app.modules.identity.domain.enums import WorkspaceRole, WorkspaceTheme
+from app.modules.identity.infrastructure.models import Membership, User, Workspace
 from app.modules.identity.infrastructure.uow import SqlAlchemyUnitOfWork
 from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
@@ -192,3 +193,40 @@ async def test_commit_of_one_entry_does_not_carry_over_to_the_next(
 
     assert transactions.commits == 1
     assert transactions.rollbacks >= 1
+
+
+async def _count(factory: async_sessionmaker[AsyncSession], model: type[Any]) -> int:
+    async with factory() as session:
+        found = await session.scalar(select(func.count()).select_from(model))
+    return int(found or 0)
+
+
+async def test_workspace_and_membership_share_one_transaction(
+    factory: async_sessionmaker[AsyncSession], user_id: uuid.UUID
+) -> None:
+    async with SqlAlchemyUnitOfWork(factory) as uow:
+        workspace = await uow.workspaces.create("Дом", WorkspaceTheme.LIGHT)
+        added = await uow.memberships.add(workspace.id, user_id, WorkspaceRole.OWNER)
+        seen = await uow.memberships.get_by_user(user_id)
+
+    assert added is True
+    assert seen is not None
+    assert seen.workspace_id == workspace.id
+    assert await _count(factory, Workspace) == 0
+    assert await _count(factory, Membership) == 0
+
+
+async def test_committed_workspace_and_membership_are_stored(
+    factory: async_sessionmaker[AsyncSession], user_id: uuid.UUID
+) -> None:
+    async with SqlAlchemyUnitOfWork(factory) as uow:
+        workspace = await uow.workspaces.create("Дом", WorkspaceTheme.LIGHT)
+        await uow.memberships.add(workspace.id, user_id, WorkspaceRole.OWNER)
+        await uow.commit()
+
+    async with SqlAlchemyUnitOfWork(factory) as uow:
+        found = await uow.memberships.get_by_user(user_id)
+
+    assert found is not None
+    assert found.workspace_id == workspace.id
+    assert found.role == WorkspaceRole.OWNER

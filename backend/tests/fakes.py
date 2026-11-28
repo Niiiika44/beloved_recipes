@@ -10,6 +10,8 @@ from app.modules.identity.domain.enums import (
     IdentityProvider,
     LoginMethod,
     TokenPurpose,
+    WorkspaceRole,
+    WorkspaceTheme,
 )
 from app.modules.identity.domain.limits import RateLimit
 from app.modules.identity.service.dto import (
@@ -23,13 +25,17 @@ from app.modules.identity.service.dto import (
     ReleasedNicknameDTO,
     SessionDTO,
     UserDTO,
+    WorkspaceDTO,
 )
 from app.modules.identity.service.ports.email_job_repository import EmailJobRepository
+from app.modules.identity.service.ports.membership_repository import MembershipRepository
 from app.modules.identity.service.ports.nickname_repository import NicknameRepository
 from app.modules.identity.service.ports.password_repository import PasswordRepository
 from app.modules.identity.service.ports.user_repository import UserRepository
+from app.modules.identity.service.ports.workspace_repository import WorkspaceRepository
 
 VERIFIED_AT = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
+WORKSPACE_CREATED_AT = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
 
 
 def make_user(name: str = "Cook", nickname: str | None = None) -> UserDTO:
@@ -55,10 +61,6 @@ class FakeUsers:
     async def get_for_update(self, user_id: uuid.UUID) -> UserDTO | None:
         self._uow.record("get_for_update")
         return self._uow.stored.get(user_id)
-
-    async def get_membership(self, user_id: uuid.UUID) -> MembershipDTO | None:
-        self._uow.record("get_membership")
-        return self._uow.memberships.get(user_id)
 
     async def create(
         self,
@@ -212,11 +214,45 @@ class FakeEmailJobs:
         self._uow.purged.append(("email_jobs", older_than))
 
 
+class FakeWorkspaces:
+    def __init__(self, uow: FakeUnitOfWork) -> None:
+        self._uow = uow
+
+    async def create(self, name: str, theme: WorkspaceTheme) -> WorkspaceDTO:
+        self._uow.record("create_workspace")
+        workspace = WorkspaceDTO(
+            id=uuid.uuid7(), name=name, theme=theme, created_at=WORKSPACE_CREATED_AT
+        )
+        self._uow.workspace_records[workspace.id] = workspace
+        return workspace
+
+
+class FakeMemberships:
+    def __init__(self, uow: FakeUnitOfWork) -> None:
+        self._uow = uow
+
+    async def add(self, workspace_id: uuid.UUID, user_id: uuid.UUID, role: WorkspaceRole) -> bool:
+        self._uow.record("add_membership")
+        if self._uow.membership_conflict or user_id in self._uow.membership_records:
+            return False
+        workspace = self._uow.workspace_records[workspace_id]
+        self._uow.membership_records[user_id] = MembershipDTO(
+            workspace_id=workspace_id, workspace_name=workspace.name, role=role
+        )
+        return True
+
+    async def get_by_user(self, user_id: uuid.UUID) -> MembershipDTO | None:
+        self._uow.record("get_by_user")
+        return self._uow.membership_records.get(user_id)
+
+
 class FakeUnitOfWork:
     users: UserRepository
     nicknames: NicknameRepository
     passwords: PasswordRepository
     email_jobs: EmailJobRepository
+    workspaces: WorkspaceRepository
+    memberships: MembershipRepository
 
     def __init__(
         self,
@@ -225,7 +261,9 @@ class FakeUnitOfWork:
         releases: dict[str, ReleasedNicknameDTO] | None = None,
     ) -> None:
         self.stored = {user.id: user for user in users}
-        self.memberships = dict(memberships or {})
+        self.membership_records = dict(memberships or {})
+        self.workspace_records: dict[uuid.UUID, WorkspaceDTO] = {}
+        self.membership_conflict = False
         self.releases = dict(releases or {})
         self.active = False
         self.commits = 0
@@ -245,6 +283,8 @@ class FakeUnitOfWork:
         self.nicknames = FakeNicknames(self)
         self.passwords = FakePasswords(self)
         self.email_jobs = FakeEmailJobs(self)
+        self.workspaces = FakeWorkspaces(self)
+        self.memberships = FakeMemberships(self)
 
     def find_email(self, email: str) -> UserDTO | None:
         found = [user for user in self.stored.values() if user.email.lower() == email.lower()]
@@ -395,6 +435,17 @@ class FakeEvents:
 
     def google_disowned(self, user_id: uuid.UUID) -> None:
         self.recorded.append(("google_disowned", str(user_id)))
+
+
+class FakeAudit:
+    def __init__(self, uow: FakeUnitOfWork | None = None) -> None:
+        self.uow = uow
+        self.recorded: list[tuple[str, ...]] = []
+
+    def workspace_created(self, workspace_id: uuid.UUID, user_id: uuid.UUID) -> None:
+        self.recorded.append(("workspace_created", str(workspace_id), str(user_id)))
+        if self.uow is not None:
+            self.uow.calls.append("workspace_created")
 
 
 class FakeSessions:

@@ -14,7 +14,7 @@ NICKNAME_CHANGE_PREFIX = "nickname_change:"
 
 async def get_me(user: UserDTO, uow: UnitOfWork) -> MeDTO:
     async with uow:
-        membership = await uow.users.get_membership(user.id)
+        membership = await uow.memberships.get_by_user(user.id)
     return MeDTO(user=user, membership=membership)
 
 
@@ -22,7 +22,7 @@ async def update_me(
     user: UserDTO, changes: ProfileChangesDTO, uow: UnitOfWork, limiter: RateLimiter, now: datetime
 ) -> MeDTO:
     async with uow:
-        membership = await uow.users.get_membership(user.id)
+        membership = await uow.memberships.get_by_user(user.id)
         if changes.nickname is None:
             return MeDTO(user=user, membership=membership)
         new_nickname = normalize_nickname(changes.nickname)

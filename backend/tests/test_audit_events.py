@@ -1,0 +1,29 @@
+import uuid
+
+import structlog
+
+from app.modules.identity.infrastructure.structlog_audit_events import StructlogAuditEvents
+from app.modules.identity.service.ports.audit_events import AuditEvents
+
+
+def test_satisfies_the_port() -> None:
+    audit: AuditEvents = StructlogAuditEvents()
+
+    assert isinstance(audit, StructlogAuditEvents)
+
+
+def test_workspace_created_names_the_workspace_and_the_user() -> None:
+    workspace_id = uuid.uuid7()
+    user_id = uuid.uuid7()
+
+    with structlog.testing.capture_logs() as records:
+        StructlogAuditEvents().workspace_created(workspace_id, user_id)
+
+    assert records == [
+        {
+            "event": "audit.workspace_created",
+            "workspace_id": str(workspace_id),
+            "user_id": str(user_id),
+            "log_level": "info",
+        }
+    ]

@@ -1,0 +1,13 @@
+from uuid import UUID
+
+import structlog
+
+
+class StructlogAuditEvents:
+    def __init__(self) -> None:
+        self._logger = structlog.get_logger("audit")
+
+    def workspace_created(self, workspace_id: UUID, user_id: UUID) -> None:
+        self._logger.info(
+            "audit.workspace_created", workspace_id=str(workspace_id), user_id=str(user_id)
+        )

@@ -13,6 +13,7 @@ from app.modules.identity.infrastructure.redis_login_state_store import RedisLog
 from app.modules.identity.infrastructure.redis_one_time_token_store import RedisOneTimeTokenStore
 from app.modules.identity.infrastructure.redis_rate_limiter import RedisRateLimiter
 from app.modules.identity.infrastructure.redis_session_store import RedisSessionStore
+from app.modules.identity.infrastructure.structlog_audit_events import StructlogAuditEvents
 from app.modules.identity.infrastructure.structlog_security_events import StructlogSecurityEvents
 from app.modules.identity.infrastructure.uow import SqlAlchemyUnitOfWork
 from app.modules.identity.service.auth import authenticate
@@ -22,6 +23,7 @@ from app.modules.identity.service.nicknames import ensure_nickname
 from app.modules.identity.service.password_change import PasswordChangeService
 from app.modules.identity.service.password_login import PasswordLoginService
 from app.modules.identity.service.password_reset import PasswordResetService
+from app.modules.identity.service.ports.audit_events import AuditEvents
 from app.modules.identity.service.ports.breached_password_checker import BreachedPasswordChecker
 from app.modules.identity.service.ports.login_state_store import LoginStateStore
 from app.modules.identity.service.ports.oidc_provider import OidcProvider
@@ -108,6 +110,10 @@ def get_breach_checker() -> BreachedPasswordChecker:
 
 def get_security_events() -> SecurityEvents:
     return StructlogSecurityEvents()
+
+
+def get_audit_events() -> AuditEvents:
+    return StructlogAuditEvents()
 
 
 def get_secret(settings: Annotated[Settings, Depends(get_settings)]) -> bytes:

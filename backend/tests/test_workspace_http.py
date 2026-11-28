@@ -1,0 +1,346 @@
+import asyncio
+import json
+import uuid
+from collections import Counter
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+import pytest
+import structlog
+from fastapi import FastAPI
+from redis.asyncio import Redis
+from sqlalchemy import func, select, text
+
+from app.core.config import get_settings
+from app.core.db import get_session_factory
+from app.core.redis import get_redis
+from app.modules.identity.domain.enums import WorkspaceRole
+from app.modules.identity.infrastructure.models import Membership, User, Workspace
+from app.modules.identity.infrastructure.redis_rate_limiter import RedisRateLimiter
+from app.modules.identity.infrastructure.redis_session_store import RedisSessionStore
+from app.modules.identity.routes.dependencies import get_rate_limiter
+
+WORKSPACES = "/api/v1/workspaces"
+ME = "/api/v1/users/me"
+PROBLEM_JSON = "application/problem+json"
+
+
+async def _user(nickname: str | None = "anna") -> User:
+    suffix = uuid.uuid4().hex[:8]
+    async with get_session_factory()() as session:
+        user = User(
+            email=f"cook-{suffix}@example.com",
+            display_name=f"Cook {suffix}",
+            nickname=nickname and f"{nickname}_{suffix}",
+        )
+        session.add(user)
+        await session.commit()
+        return user
+
+
+def _sessions() -> RedisSessionStore:
+    settings = get_settings().session
+    return RedisSessionStore(
+        client=get_redis(),
+        idle_ttl_seconds=settings.idle_ttl_seconds,
+        absolute_ttl_seconds=settings.absolute_ttl_seconds,
+        operation_timeout_seconds=settings.operation_timeout_seconds,
+        now=lambda: datetime.now(UTC),
+    )
+
+
+async def _signed_in(user: User) -> dict[str, str]:
+    token = await _sessions().create(user.id, user.credentials_version)
+    return {"Cookie": f"{get_settings().session.cookie_name}={token}"}
+
+
+async def _create(
+    client: httpx.AsyncClient, headers: dict[str, str], body: Any = None
+) -> httpx.Response:
+    return await client.post(
+        WORKSPACES, headers=headers, json={"name": "Дом"} if body is None else body
+    )
+
+
+async def _count(model: type[Any]) -> int:
+    async with get_session_factory()() as session:
+        found = await session.scalar(select(func.count()).select_from(model))
+    return int(found or 0)
+
+
+async def _leave(user: User) -> None:
+    async with get_session_factory()() as session:
+        await session.execute(text("DELETE FROM memberships WHERE user_id = :id"), {"id": user.id})
+        await session.commit()
+
+
+async def _limit_counter(user: User) -> str | None:
+    value = await get_redis().get(f"rate_limit:workspace_create:{user.id}")
+    return None if value is None else str(value)
+
+
+async def test_creates_workspace_with_its_creator_as_owner(client: httpx.AsyncClient) -> None:
+    user = await _user()
+
+    response = await _create(client, await _signed_in(user), {"name": "  Дом  "})
+
+    body = response.json()
+    assert response.status_code == 201
+    assert set(body) == {"id", "name", "theme", "role", "created_at"}
+    assert body["name"] == "Дом"
+    assert body["theme"] == "light"
+    assert body["role"] == "owner"
+    assert response.headers["location"] == f"{WORKSPACES}/{body['id']}"
+    assert response.headers["cache-control"] == "no-store"
+    async with get_session_factory()() as session:
+        stored = await session.get(Workspace, uuid.UUID(body["id"]))
+        membership = await session.get(Membership, user.id)
+    assert stored is not None
+    assert stored.name == "Дом"
+    assert datetime.fromisoformat(body["created_at"]) == stored.created_at
+    assert membership is not None
+    assert membership.workspace_id == stored.id
+    assert membership.role == WorkspaceRole.OWNER
+
+
+async def test_created_workspace_shows_in_the_profile(client: httpx.AsyncClient) -> None:
+    user = await _user()
+    headers = await _signed_in(user)
+    created = (await _create(client, headers)).json()
+
+    response = await client.get(ME, headers=headers)
+
+    assert response.json()["workspace"] == {"id": created["id"], "name": "Дом", "role": "owner"}
+
+
+@pytest.mark.parametrize("theme", ["dark", "light", "pink"])
+async def test_theme_is_taken_from_the_request(client: httpx.AsyncClient, theme: str) -> None:
+    user = await _user()
+
+    response = await _create(client, await _signed_in(user), {"name": "Дом", "theme": theme})
+
+    assert response.status_code == 201
+    assert response.json()["theme"] == theme
+    async with get_session_factory()() as session:
+        stored = await session.scalar(select(Workspace.theme))
+    assert stored == theme
+
+
+async def test_name_with_zwj_emoji_is_accepted(client: httpx.AsyncClient) -> None:
+    user = await _user()
+    name = "Кухня \U0001f468‍\U0001f469‍\U0001f467"
+
+    response = await _create(client, await _signed_in(user), {"name": name})
+
+    assert response.status_code == 201
+    assert response.json()["name"] == name
+
+
+@pytest.mark.parametrize(
+    ("name", "reason"),
+    [
+        ("", "empty"),
+        ("   ", "empty"),
+        ("я" * 101, "too_long"),
+        ("moc‮.live", "bad_characters"),
+        ("Дом\nкухня", "bad_characters"),
+    ],
+    ids=["empty", "spaces_only", "too_long", "rlo", "newline"],
+)
+async def test_invalid_name_is_422_with_reason(
+    client: httpx.AsyncClient, name: str, reason: str
+) -> None:
+    user = await _user()
+
+    response = await _create(client, await _signed_in(user), {"name": name})
+
+    body = response.json()
+    assert response.status_code == 422
+    assert response.headers["content-type"] == PROBLEM_JSON
+    assert body["type"] == "/problems/workspace-name-invalid"
+    assert [(error["loc"], error["type"]) for error in body["errors"]] == [
+        (["body", "name"], reason)
+    ]
+    assert await _count(Workspace) == 0
+    assert await _limit_counter(user) is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"name": None},
+        {},
+        {"name": "Дом", "theme": "neon"},
+        {"name": "Дом", "theme": None},
+        {"name": "Дом", "owner_id": str(uuid.uuid4())},
+        ["Дом"],
+    ],
+    ids=["null_name", "missing_name", "unknown_theme", "null_theme", "unknown_field", "array"],
+)
+async def test_malformed_body_is_422(client: httpx.AsyncClient, body: Any) -> None:
+    user = await _user()
+
+    response = await _create(client, await _signed_in(user), body)
+
+    assert response.status_code == 422
+    assert response.json()["type"] == "/problems/validation-error"
+    assert await _count(Workspace) == 0
+
+
+async def test_non_json_body_is_rejected(client: httpx.AsyncClient) -> None:
+    user = await _user()
+    headers = await _signed_in(user)
+
+    response = await client.post(
+        WORKSPACES,
+        headers={**headers, "Content-Type": "text/plain"},
+        content=json.dumps({"name": "Дом"}),
+    )
+
+    assert response.status_code == 422
+    assert await _count(Workspace) == 0
+
+
+async def test_member_cannot_create_another_workspace(client: httpx.AsyncClient) -> None:
+    user = await _user()
+    headers = await _signed_in(user)
+    await _create(client, headers)
+
+    response = await _create(client, headers, {"name": "Второй"})
+
+    assert response.status_code == 409
+    assert response.json()["type"] == "/problems/already-in-workspace"
+    assert await _count(Workspace) == 1
+    assert await _limit_counter(user) == "1"
+
+
+async def test_fourth_creation_in_a_day_is_rate_limited(client: httpx.AsyncClient) -> None:
+    user = await _user()
+    headers = await _signed_in(user)
+    for _ in range(3):
+        assert (await _create(client, headers)).status_code == 201
+        await _leave(user)
+
+    with structlog.testing.capture_logs() as records:
+        response = await _create(client, headers)
+
+    assert response.status_code == 429
+    assert response.json()["type"] == "/problems/rate-limited"
+    assert 0 < int(response.headers["retry-after"]) <= 86400
+    assert await _count(Workspace) == 3
+    assert await _count(Membership) == 0
+    assert {
+        "event": "security.rate_limited",
+        "action": "workspace_create",
+        "scope": "user",
+        "log_level": "warning",
+    } in records
+
+
+async def test_limit_is_counted_per_user(client: httpx.AsyncClient) -> None:
+    first = await _user()
+    second = await _user("boris")
+    for _ in range(3):
+        await _create(client, await _signed_in(first))
+        await _leave(first)
+
+    response = await _create(client, await _signed_in(second))
+
+    assert response.status_code == 201
+
+
+async def test_parallel_creations_up_to_the_limit_make_one_workspace(
+    client: httpx.AsyncClient,
+) -> None:
+    user = await _user()
+    headers = await _signed_in(user)
+
+    responses = await asyncio.gather(*(_create(client, headers) for _ in range(3)))
+
+    assert sorted(response.status_code for response in responses) == [201, 409, 409]
+    assert await _count(Workspace) == 1
+    assert await _count(Membership) == 1
+    assert await _limit_counter(user) == "1"
+
+
+async def test_burst_of_parallel_creations_spends_one_attempt(client: httpx.AsyncClient) -> None:
+    user = await _user()
+    headers = await _signed_in(user)
+
+    responses = await asyncio.gather(*(_create(client, headers) for _ in range(10)))
+
+    assert Counter(response.status_code for response in responses) == {201: 1, 409: 9}
+    assert await _count(Workspace) == 1
+    assert await _count(Membership) == 1
+    assert await _limit_counter(user) == "1"
+
+
+async def test_user_without_nickname_is_403(client: httpx.AsyncClient) -> None:
+    user = await _user(nickname=None)
+
+    response = await _create(client, await _signed_in(user))
+
+    assert response.status_code == 403
+    assert response.json()["type"] == "/problems/nickname-required"
+    assert await _count(Workspace) == 0
+
+
+async def test_anonymous_request_is_401(client: httpx.AsyncClient) -> None:
+    response = await _create(client, {})
+
+    assert response.status_code == 401
+    assert await _count(Workspace) == 0
+
+
+async def test_rate_limiter_outage_is_503_and_creates_nothing(
+    app: FastAPI, client: httpx.AsyncClient, dead_redis: Redis
+) -> None:
+    user = await _user()
+    headers = await _signed_in(user)
+    app.dependency_overrides[get_rate_limiter] = lambda: RedisRateLimiter(
+        client=dead_redis, operation_timeout_seconds=0.2
+    )
+
+    response = await _create(client, headers)
+
+    assert response.status_code == 503
+    assert await _count(Workspace) == 0
+
+
+async def test_audit_names_workspace_and_user_but_not_the_name(
+    client: httpx.AsyncClient,
+) -> None:
+    user = await _user()
+    headers = await _signed_in(user)
+
+    with structlog.testing.capture_logs() as records:
+        response = await _create(client, headers, {"name": "Тайная кухня"})
+
+    created = response.json()
+    assert {
+        "event": "audit.workspace_created",
+        "workspace_id": created["id"],
+        "user_id": str(user.id),
+        "log_level": "info",
+    } in records
+    assert "Тайная кухня" not in repr(records)
+
+
+async def test_refused_creation_is_not_audited(client: httpx.AsyncClient) -> None:
+    user = await _user()
+    headers = await _signed_in(user)
+    await _create(client, headers)
+
+    with structlog.testing.capture_logs() as records:
+        await _create(client, headers)
+
+    assert [record for record in records if record["event"].startswith("audit.")] == []
+
+
+def test_openapi_documents_workspace_creation(app: FastAPI) -> None:
+    operation = app.openapi()["paths"][WORKSPACES]["post"]
+
+    assert operation["summary"]
+    assert operation["tags"] == ["workspaces"]
+    assert {"201", "401", "403", "409", "422", "429", "503"} <= set(operation["responses"])

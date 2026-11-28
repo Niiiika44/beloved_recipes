@@ -5,8 +5,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.identity.domain.enums import IdentityProvider
-from app.modules.identity.infrastructure.models import Membership, User, UserIdentity, Workspace
-from app.modules.identity.service.dto import MembershipDTO, UserDTO
+from app.modules.identity.infrastructure.models import User, UserIdentity
+from app.modules.identity.service.dto import UserDTO
 
 
 class SqlUserRepository:
@@ -39,22 +39,6 @@ class SqlUserRepository:
         result = await self._session.execute(query)
         user = result.scalar_one_or_none()
         return self._to_dto(user)
-
-    async def get_membership(self, user_id: UUID) -> MembershipDTO | None:
-        query = (
-            select(Membership.workspace_id, Membership.role, Workspace.name)
-            .join(Workspace, onclause=Workspace.id == Membership.workspace_id)
-            .where(Membership.user_id == user_id)
-        )
-        result = await self._session.execute(query)
-        membership = result.one_or_none()
-        if membership is None:
-            return None
-        return MembershipDTO(
-            workspace_id=membership.workspace_id,
-            workspace_name=membership.name,
-            role=membership.role,
-        )
 
     async def create(
         self,

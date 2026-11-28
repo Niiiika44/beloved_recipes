@@ -38,6 +38,7 @@ REVISION_BEFORE_PASSWORDS = "0003"
 REVISION_BEFORE_EMAIL_JOBS = "0004"
 REVISION_BEFORE_CREDENTIALS_VERSION = "0005"
 REVISION_BEFORE_GOOGLE_LINKED = "0006"
+REVISION_BEFORE_OWNER_ROLE = "0007"
 PASSWORD_HASH = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo"
 
 
@@ -76,7 +77,7 @@ async def _restores_head(_fresh_engine: None) -> AsyncIterator[None]:
     yield
 
     async with get_engine().begin() as connection:
-        await connection.execute(text("TRUNCATE users CASCADE"))
+        await connection.execute(text("TRUNCATE users, workspaces CASCADE"))
     await _migrate(command.upgrade, "head")
 
 
@@ -168,7 +169,18 @@ async def _users_columns(connection: AsyncConnection) -> set[str]:
     return {row[0] for row in rows}
 
 
-async def _new_workspace(connection: AsyncConnection, owner_id: uuid.UUID) -> uuid.UUID:
+async def _new_workspace(connection: AsyncConnection) -> uuid.UUID:
+    identifier = uuid.uuid7()
+    await connection.execute(
+        text("INSERT INTO workspaces (id, name) VALUES (:id, :name)"),
+        {"id": identifier, "name": "кухня"},
+    )
+    return identifier
+
+
+async def _new_workspace_before_owner_role(
+    connection: AsyncConnection, owner_id: uuid.UUID
+) -> uuid.UUID:
     identifier = uuid.uuid7()
     await connection.execute(
         text("INSERT INTO workspaces (id, name, owner_id) VALUES (:id, :name, :owner)"),
@@ -255,8 +267,8 @@ async def test_emails_differing_beyond_case_coexist() -> None:
 async def test_user_cannot_belong_to_two_workspaces() -> None:
     async with get_engine().begin() as connection:
         user_id = await _new_user(connection, "double@example.com")
-        first = await _new_workspace(connection, user_id)
-        second = await _new_workspace(connection, user_id)
+        first = await _new_workspace(connection)
+        second = await _new_workspace(connection)
         await _join(connection, user_id, first)
 
         with pytest.raises(IntegrityError):
@@ -267,8 +279,7 @@ async def test_deleting_user_removes_membership() -> None:
     factory = get_session_factory()
     async with factory() as session:
         connection = await session.connection()
-        owner_id = await _new_user(connection, "owner@example.com")
-        workspace_id = await _new_workspace(connection, owner_id)
+        workspace_id = await _new_workspace(connection)
         member_id = await _new_user(connection, "member@example.com")
         await _join(connection, member_id, workspace_id)
 
@@ -281,21 +292,32 @@ async def test_deleting_user_removes_membership() -> None:
         await session.rollback()
 
 
-async def test_workspace_owner_cannot_be_deleted() -> None:
-    async with get_engine().begin() as connection:
-        owner_id = await _new_user(connection, "protected@example.com")
-        await _new_workspace(connection, owner_id)
+async def test_deleting_owner_leaves_the_workspace_without_owner() -> None:
+    factory = get_session_factory()
+    async with factory() as session:
+        connection = await session.connection()
+        owner_id = await _new_user(connection, "leaving-owner@example.com")
+        workspace_id = await _new_workspace(connection)
+        await _join(connection, owner_id, workspace_id, role="owner")
 
-        with pytest.raises(IntegrityError):
-            await connection.execute(text("DELETE FROM users WHERE id = :id"), {"id": owner_id})
+        await connection.execute(text("DELETE FROM users WHERE id = :id"), {"id": owner_id})
+
+        memberships = await connection.scalar(
+            text("SELECT count(*) FROM memberships WHERE workspace_id = :id"), {"id": workspace_id}
+        )
+        workspaces = await connection.scalar(
+            text("SELECT count(*) FROM workspaces WHERE id = :id"), {"id": workspace_id}
+        )
+        assert memberships == 0
+        assert workspaces == 1
+        await session.rollback()
 
 
 async def test_deleting_invite_author_keeps_the_invite() -> None:
     factory = get_session_factory()
     async with factory() as session:
         connection = await session.connection()
-        owner_id = await _new_user(connection, "inviteowner@example.com")
-        workspace_id = await _new_workspace(connection, owner_id)
+        workspace_id = await _new_workspace(connection)
         author_id = await _new_user(connection, "author@example.com")
         invite_id = uuid.uuid7()
         await connection.execute(
@@ -1080,3 +1102,167 @@ async def test_downgrade_refuses_while_google_linked_letters_are_pending() -> No
     assert version == ScriptDirectory.from_config(_config()).get_current_head()
     assert "google_linked" in purposes
     assert jobs == 1
+
+
+async def _workspaces_columns(connection: AsyncConnection) -> dict[str, str]:
+    rows = await connection.execute(
+        text(
+            "SELECT column_name, is_nullable FROM information_schema.columns"
+            " WHERE table_name = 'workspaces'"
+        )
+    )
+    return {row.column_name: row.is_nullable for row in rows}
+
+
+async def _membership_indexes(connection: AsyncConnection) -> dict[str, str]:
+    rows = await connection.execute(
+        text("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'memberships'")
+    )
+    return {row.indexname: row.indexdef for row in rows}
+
+
+async def _owner_of(connection: AsyncConnection, workspace_id: uuid.UUID) -> Any:
+    return await connection.scalar(
+        text("SELECT owner_id FROM workspaces WHERE id = :id"), {"id": workspace_id}
+    )
+
+
+async def test_workspace_owner_lives_only_in_memberships() -> None:
+    async with get_engine().connect() as connection:
+        columns = await _workspaces_columns(connection)
+
+    assert "owner_id" not in columns
+
+
+async def test_owner_index_is_unique_and_partial() -> None:
+    async with get_engine().connect() as connection:
+        definitions = await _membership_indexes(connection)
+
+    assert set(definitions) == {
+        "memberships_pkey",
+        "memberships_workspace_id_idx",
+        "memberships_workspace_id_owner_key",
+    }
+    owner_index = definitions["memberships_workspace_id_owner_key"]
+    assert "CREATE UNIQUE INDEX" in owner_index
+    assert "(workspace_id)" in owner_index
+    assert owner_index.endswith("WHERE (role = 'owner'::workspace_role)")
+
+
+async def test_workspace_has_at_most_one_owner() -> None:
+    async with get_engine().begin() as connection:
+        workspace_id = await _new_workspace(connection)
+        first = await _new_user(connection, "first-owner@example.com")
+        second = await _new_user(connection, "second-owner@example.com")
+        await _join(connection, first, workspace_id, role="owner")
+
+        with pytest.raises(IntegrityError, match="memberships_workspace_id_owner_key"):
+            await _join(connection, second, workspace_id, role="owner")
+
+
+async def test_owner_shares_the_workspace_with_members() -> None:
+    factory = get_session_factory()
+    async with factory() as session:
+        connection = await session.connection()
+        workspace_id = await _new_workspace(connection)
+        for index, role in enumerate(("owner", "member", "member")):
+            user_id = await _new_user(connection, f"together-{index}@example.com")
+            await _join(connection, user_id, workspace_id, role=role)
+
+        count = await connection.scalar(
+            text("SELECT count(*) FROM memberships WHERE workspace_id = :id"), {"id": workspace_id}
+        )
+        assert count == 3
+        await session.rollback()
+
+
+async def test_owners_of_different_workspaces_coexist() -> None:
+    factory = get_session_factory()
+    async with factory() as session:
+        connection = await session.connection()
+        for index in range(2):
+            user_id = await _new_user(connection, f"own-{index}@example.com")
+            await _join(connection, user_id, await _new_workspace(connection), role="owner")
+
+        owners = await connection.scalar(
+            text("SELECT count(*) FROM memberships WHERE role = 'owner'")
+        )
+        assert owners == 2
+        await session.rollback()
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_upgrade_keeps_workspaces_and_owner_memberships() -> None:
+    await _migrate(command.downgrade, REVISION_BEFORE_OWNER_ROLE)
+    async with get_engine().begin() as connection:
+        owner_id = await _new_user(connection, "kept-owner@example.com")
+        workspace_id = await _new_workspace_before_owner_role(connection, owner_id)
+        await _join(connection, owner_id, workspace_id, role="owner")
+
+    await _migrate(command.upgrade, "head")
+
+    async with get_engine().connect() as connection:
+        columns = await _workspaces_columns(connection)
+        role = await connection.scalar(
+            text("SELECT role::text FROM memberships WHERE user_id = :id"), {"id": owner_id}
+        )
+        kept = await connection.scalar(
+            text("SELECT count(*) FROM workspaces WHERE id = :id"), {"id": workspace_id}
+        )
+    assert "owner_id" not in columns
+    assert role == "owner"
+    assert kept == 1
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_downgrade_restores_owner_from_roles() -> None:
+    async with get_engine().begin() as connection:
+        first_owner = await _new_user(connection, "restored-1@example.com")
+        second_owner = await _new_user(connection, "restored-2@example.com")
+        member = await _new_user(connection, "restored-member@example.com")
+        first = await _new_workspace(connection)
+        second = await _new_workspace(connection)
+        await _join(connection, member, first, role="member")
+        await _join(connection, first_owner, first, role="owner")
+        await _join(connection, second_owner, second, role="owner")
+
+    await _migrate(command.downgrade, REVISION_BEFORE_OWNER_ROLE)
+
+    async with get_engine().connect() as connection:
+        owners = {
+            first: await _owner_of(connection, first),
+            second: await _owner_of(connection, second),
+        }
+        columns = await _workspaces_columns(connection)
+        indexes = await _membership_indexes(connection)
+        on_delete = await connection.scalar(
+            text(
+                "SELECT confdeltype::text FROM pg_constraint"
+                " WHERE conname = 'workspaces_owner_id_fkey'"
+            )
+        )
+    assert owners == {first: first_owner, second: second_owner}
+    assert columns["owner_id"] == "NO"
+    assert on_delete == "r"
+    assert "memberships_workspace_id_owner_key" not in indexes
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_downgrade_refuses_workspace_without_owner() -> None:
+    async with get_engine().begin() as connection:
+        member = await _new_user(connection, "ownerless@example.com")
+        await _join(connection, member, await _new_workspace(connection), role="member")
+        await _new_workspace(connection)
+
+    with pytest.raises(RuntimeError, match="2 workspaces have no owner membership"):
+        await _migrate(command.downgrade, REVISION_BEFORE_OWNER_ROLE)
+
+    get_engine.cache_clear()
+    get_session_factory.cache_clear()
+    async with get_engine().connect() as connection:
+        version = await connection.scalar(text("SELECT version_num FROM alembic_version"))
+        columns = await _workspaces_columns(connection)
+        indexes = await _membership_indexes(connection)
+    assert version == ScriptDirectory.from_config(_config()).get_current_head()
+    assert "owner_id" not in columns
+    assert "memberships_workspace_id_owner_key" in indexes

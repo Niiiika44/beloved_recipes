@@ -106,9 +106,6 @@ class Workspace(IdMixin, TimestampMixin, Base):
         String(32),
         server_default=WorkspaceTheme.LIGHT.value,
     )
-    owner_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="RESTRICT"),
-    )
 
 
 class Membership(Base):
@@ -128,6 +125,15 @@ class Membership(Base):
         Enum(WorkspaceRole, name="workspace_role", values_callable=lambda e: [m.value for m in e]),
     )
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        Index(
+            "memberships_workspace_id_owner_key",
+            "workspace_id",
+            unique=True,
+            postgresql_where=text("role = 'owner'"),
+        ),
+    )
 
 
 class Invite(IdMixin, TimestampMixin, Base):

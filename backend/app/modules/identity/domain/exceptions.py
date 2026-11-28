@@ -8,10 +8,10 @@ from app.core.exceptions import (
     NotAuthenticatedError,
     PermissionDeniedError,
 )
+from app.modules.identity.domain.text import LineProblem
 
 NicknameProblem = Literal["too_short", "too_long", "bad_characters", "bad_dots", "reserved"]
 PasswordProblem = Literal["bad_characters", "blank", "too_short", "too_long", "breached"]
-DisplayNameProblem = Literal["empty", "too_long", "bad_characters"]
 
 
 class InvalidSessionError(NotAuthenticatedError):
@@ -69,13 +69,13 @@ class InvalidDisplayNameError(FieldError):
     code = "display_name_invalid"
     field = "display_name"
 
-    messages: ClassVar[Mapping[DisplayNameProblem, str]] = {
+    messages: ClassVar[Mapping[LineProblem, str]] = {
         "empty": "Display name is empty",
         "too_long": "Display name is too long",
         "bad_characters": "Display name contains control characters",
     }
 
-    def __init__(self, reason: DisplayNameProblem):
+    def __init__(self, reason: LineProblem):
         super().__init__(self.messages[reason], reason)
 
 
@@ -112,3 +112,24 @@ class EmailConflictError(ConflictError):
 
     def __init__(self) -> None:
         super().__init__("Email is already used by another account")
+
+
+class InvalidWorkspaceNameError(FieldError):
+    code = "workspace_name_invalid"
+    field = "name"
+
+    messages: ClassVar[Mapping[LineProblem, str]] = {
+        "empty": "Workspace name is empty",
+        "too_long": "Workspace name is too long",
+        "bad_characters": "Workspace name contains control characters",
+    }
+
+    def __init__(self, reason: LineProblem):
+        super().__init__(self.messages[reason], reason)
+
+
+class AlreadyInWorkspaceError(ConflictError):
+    code = "already_in_workspace"
+
+    def __init__(self) -> None:
+        super().__init__("Leave the current workspace first")

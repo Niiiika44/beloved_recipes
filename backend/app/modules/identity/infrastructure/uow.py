@@ -4,13 +4,17 @@ from typing import Self
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.modules.identity.infrastructure.repositories.email_jobs import SqlEmailJobRepository
+from app.modules.identity.infrastructure.repositories.memberships import SqlMembershipRepository
 from app.modules.identity.infrastructure.repositories.nicknames import SqlNicknameRepository
 from app.modules.identity.infrastructure.repositories.passwords import SqlPasswordRepository
 from app.modules.identity.infrastructure.repositories.users import SqlUserRepository
+from app.modules.identity.infrastructure.repositories.workspaces import SqlWorkspaceRepository
 from app.modules.identity.service.ports.email_job_repository import EmailJobRepository
+from app.modules.identity.service.ports.membership_repository import MembershipRepository
 from app.modules.identity.service.ports.nickname_repository import NicknameRepository
 from app.modules.identity.service.ports.password_repository import PasswordRepository
 from app.modules.identity.service.ports.user_repository import UserRepository
+from app.modules.identity.service.ports.workspace_repository import WorkspaceRepository
 
 
 class SqlAlchemyUnitOfWork:
@@ -18,6 +22,8 @@ class SqlAlchemyUnitOfWork:
     nicknames: NicknameRepository
     passwords: PasswordRepository
     email_jobs: EmailJobRepository
+    workspaces: WorkspaceRepository
+    memberships: MembershipRepository
     _session: AsyncSession
     _committed: bool
 
@@ -30,6 +36,8 @@ class SqlAlchemyUnitOfWork:
         self.nicknames = SqlNicknameRepository(self._session)
         self.passwords = SqlPasswordRepository(self._session)
         self.email_jobs = SqlEmailJobRepository(self._session)
+        self.workspaces = SqlWorkspaceRepository(self._session)
+        self.memberships = SqlMembershipRepository(self._session)
         self._committed = False
         return self
 

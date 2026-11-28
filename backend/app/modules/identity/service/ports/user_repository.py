@@ -2,15 +2,13 @@ from typing import Protocol
 from uuid import UUID
 
 from app.modules.identity.domain.enums import IdentityProvider
-from app.modules.identity.service.dto import MembershipDTO, UserDTO
+from app.modules.identity.service.dto import UserDTO
 
 
 class UserRepository(Protocol):
     async def get(self, user_id: UUID) -> UserDTO | None: ...
 
     async def get_for_update(self, user_id: UUID) -> UserDTO | None: ...
-
-    async def get_membership(self, user_id: UUID) -> MembershipDTO | None: ...
 
     async def create(
         self,

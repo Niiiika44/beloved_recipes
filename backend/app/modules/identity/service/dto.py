@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
-from app.modules.identity.domain.enums import EmailPurpose, WorkspaceRole
+from app.modules.identity.domain.enums import EmailPurpose, WorkspaceRole, WorkspaceTheme
 from app.modules.identity.domain.oidc import ProviderRejectionReason
 
 
@@ -35,6 +35,26 @@ class MembershipDTO:
 class MeDTO:
     user: UserDTO
     membership: MembershipDTO | None
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceDTO:
+    id: UUID
+    name: str
+    theme: WorkspaceTheme
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class MyWorkspaceDTO:
+    workspace: WorkspaceDTO
+    role: WorkspaceRole
+
+
+@dataclass(frozen=True, slots=True)
+class NewWorkspaceDTO:
+    name: str
+    theme: WorkspaceTheme
 
 
 @dataclass(frozen=True, slots=True)
