@@ -24,11 +24,17 @@ from app.modules.identity.service.dto import (
     NewWorkspaceDTO,
     UserDTO,
     WorkspaceAccessDTO,
+    WorkspaceChangesDTO,
     WorkspaceDTO,
     WorkspaceMemberDTO,
 )
 from app.modules.identity.service.ports.audit_events import AuditEvents
-from app.modules.identity.service.workspaces import create_workspace, get_workspace, list_members
+from app.modules.identity.service.workspaces import (
+    create_workspace,
+    get_workspace,
+    list_members,
+    update_workspace,
+)
 
 ELSEWHERE = MembershipDTO(
     workspace_id=uuid.UUID("01900000-0000-7000-8000-0000000000bb"),
@@ -299,3 +305,158 @@ async def test_members_list_bound_follows_the_given_quota() -> None:
 
     assert uow.member_limits == [3]
     assert len(found) == 3
+
+
+class Editing:
+    def __init__(self, role: WorkspaceRole = WorkspaceRole.OWNER) -> None:
+        self.access = _access(WorkspaceRole.MEMBER)
+        self.uow = FakeUnitOfWork()
+        self.audit = FakeAudit(self.uow)
+        self.stored = _stored(self.uow, self.access.workspace_id)
+        self.uow.membership_records[self.access.user_id] = MembershipDTO(
+            workspace_id=self.access.workspace_id, workspace_name="Дом", role=role
+        )
+
+    async def update(
+        self, name: str | None = None, theme: WorkspaceTheme | None = None
+    ) -> MyWorkspaceDTO:
+        return await update_workspace(
+            self.access, WorkspaceChangesDTO(name=name, theme=theme), self.uow, self.audit
+        )
+
+
+async def test_name_alone_is_changed() -> None:
+    editing = Editing()
+
+    result = await editing.update(name="  Кухня  ")
+
+    assert result.workspace.name == "Кухня"
+    assert result.workspace.theme == WorkspaceTheme.DARK
+    assert editing.uow.workspace_updates == [(editing.access.workspace_id, "Кухня", None)]
+    assert editing.uow.commits == 1
+
+
+async def test_theme_alone_is_changed() -> None:
+    editing = Editing()
+
+    result = await editing.update(theme=WorkspaceTheme.PINK)
+
+    assert result.workspace.theme == WorkspaceTheme.PINK
+    assert result.workspace.name == "Дом"
+    assert editing.uow.workspace_updates == [
+        (editing.access.workspace_id, None, WorkspaceTheme.PINK)
+    ]
+
+
+async def test_both_fields_are_changed_together() -> None:
+    editing = Editing()
+
+    result = await editing.update(name="Кухня", theme=WorkspaceTheme.PINK)
+
+    assert (result.workspace.name, result.workspace.theme) == ("Кухня", WorkspaceTheme.PINK)
+    assert editing.uow.workspace_updates == [
+        (editing.access.workspace_id, "Кухня", WorkspaceTheme.PINK)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "theme", "fields"),
+    [
+        ("Кухня", None, "name"),
+        (None, WorkspaceTheme.PINK, "theme"),
+        ("Кухня", WorkspaceTheme.PINK, "name,theme"),
+        ("Кухня", WorkspaceTheme.DARK, "name"),
+        ("Дом", WorkspaceTheme.PINK, "theme"),
+    ],
+    ids=["name", "theme", "both", "name_with_same_theme", "theme_with_same_name"],
+)
+async def test_audit_names_only_the_fields_that_changed(
+    name: str | None, theme: WorkspaceTheme | None, fields: str
+) -> None:
+    editing = Editing()
+
+    await editing.update(name=name, theme=theme)
+
+    assert editing.audit.recorded == [
+        ("workspace_updated", str(editing.access.workspace_id), str(editing.access.user_id), fields)
+    ]
+
+
+async def test_update_is_audited_after_commit() -> None:
+    editing = Editing()
+
+    await editing.update(name="Кухня")
+
+    assert editing.uow.calls == [
+        "lock_workspace",
+        "get_role",
+        "get_workspace",
+        "update_workspace",
+        "commit",
+        "workspace_updated",
+    ]
+
+
+async def test_empty_changes_read_the_workspace_without_locking() -> None:
+    editing = Editing()
+
+    result = await editing.update()
+
+    assert result == MyWorkspaceDTO(workspace=editing.stored, role=WorkspaceRole.MEMBER)
+    assert editing.uow.calls == ["get_workspace"]
+    assert editing.audit.recorded == []
+
+
+@pytest.mark.parametrize(
+    ("name", "theme"),
+    [("Дом", None), ("  Дом  ", None), (None, WorkspaceTheme.DARK), ("Дом", WorkspaceTheme.DARK)],
+    ids=["same_name", "same_name_with_spaces", "same_theme", "same_both"],
+)
+async def test_same_values_change_nothing(name: str | None, theme: WorkspaceTheme | None) -> None:
+    editing = Editing()
+
+    result = await editing.update(name=name, theme=theme)
+
+    assert result.workspace == editing.stored
+    assert editing.uow.workspace_updates == []
+    assert editing.uow.commits == 0
+    assert editing.audit.recorded == []
+
+
+async def test_role_is_read_fresh_under_the_lock() -> None:
+    editing = Editing(role=WorkspaceRole.OWNER)
+
+    result = await editing.update(name="Кухня")
+
+    assert editing.access.role == WorkspaceRole.MEMBER
+    assert result.role == WorkspaceRole.OWNER
+
+
+async def test_member_who_left_cannot_edit() -> None:
+    editing = Editing()
+    del editing.uow.membership_records[editing.access.user_id]
+
+    with pytest.raises(WorkspaceNotFoundError):
+        await editing.update(name="Кухня")
+
+    assert editing.uow.workspace_updates == []
+    assert editing.audit.recorded == []
+
+
+async def test_deleted_workspace_cannot_be_edited() -> None:
+    editing = Editing()
+    del editing.uow.workspace_records[editing.access.workspace_id]
+
+    with pytest.raises(WorkspaceNotFoundError):
+        await editing.update(theme=WorkspaceTheme.PINK)
+
+    assert editing.uow.calls == ["lock_workspace"]
+
+
+async def test_invalid_name_is_rejected_before_locking() -> None:
+    editing = Editing()
+
+    with pytest.raises(InvalidWorkspaceNameError):
+        await editing.update(name="   ")
+
+    assert editing.uow.calls == []

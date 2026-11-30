@@ -13,6 +13,7 @@ from app.modules.identity.routes.dependencies import (
 )
 from app.modules.identity.routes.schemas.workspaces import (
     CreateWorkspaceRequest,
+    UpdateWorkspaceRequest,
     WorkspaceDetailResponse,
     WorkspaceMemberResponse,
     WorkspaceMembersResponse,
@@ -22,12 +23,18 @@ from app.modules.identity.service.dto import (
     NewWorkspaceDTO,
     UserDTO,
     WorkspaceAccessDTO,
+    WorkspaceChangesDTO,
 )
 from app.modules.identity.service.ports.audit_events import AuditEvents
 from app.modules.identity.service.ports.rate_limiter import RateLimiter
 from app.modules.identity.service.ports.security_events import SecurityEvents
 from app.modules.identity.service.ports.unit_of_work import UnitOfWork
-from app.modules.identity.service.workspaces import create_workspace, get_workspace, list_members
+from app.modules.identity.service.workspaces import (
+    create_workspace,
+    get_workspace,
+    list_members,
+    update_workspace,
+)
 
 router = APIRouter(
     prefix=WORKSPACES_PATH,
@@ -102,6 +109,29 @@ async def get_workspace_detail(
     my_workspace = await get_workspace(access=access, uow=uow)
     response.headers["Cache-Control"] = "no-store"
     return _detail(my_workspace)
+
+
+@router.patch(
+    "/{workspace_id}",
+    response_model=WorkspaceDetailResponse,
+    summary="Rename a workspace or change its theme",
+    responses={
+        404: {"description": "No such workspace, or the user is not its member"},
+        422: {"description": "Invalid workspace id, request body or workspace name"},
+        503: {"description": "Session store is unavailable"},
+    },
+)
+async def patch_workspace(
+    request: UpdateWorkspaceRequest,
+    response: Response,
+    access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
+    uow: Annotated[UnitOfWork, Depends(get_uow)],
+    audit: Annotated[AuditEvents, Depends(get_audit_events)],
+) -> WorkspaceDetailResponse:
+    changes = WorkspaceChangesDTO(**request.model_dump(exclude_unset=True))
+    updated = await update_workspace(access=access, changes=changes, uow=uow, audit=audit)
+    response.headers["Cache-Control"] = "no-store"
+    return _detail(updated)
 
 
 @router.get(

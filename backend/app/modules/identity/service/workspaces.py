@@ -12,6 +12,7 @@ from app.modules.identity.service.dto import (
     NewWorkspaceDTO,
     UserDTO,
     WorkspaceAccessDTO,
+    WorkspaceChangesDTO,
     WorkspaceMemberDTO,
 )
 from app.modules.identity.service.ports.audit_events import AuditEvents
@@ -63,3 +64,41 @@ async def list_members(
 ) -> list[WorkspaceMemberDTO]:
     async with uow:
         return await uow.memberships.list_members(access.workspace_id, limit=members_quota + 1)
+
+
+async def update_workspace(
+    access: WorkspaceAccessDTO, changes: WorkspaceChangesDTO, uow: UnitOfWork, audit: AuditEvents
+) -> MyWorkspaceDTO:
+    name = changes.name
+    if changes.name is not None:
+        name = normalize_workspace_name(changes.name)
+    elif changes.theme is None:
+        return await get_workspace(access=access, uow=uow)
+    async with uow:
+        if not await uow.workspaces.lock(access.workspace_id):
+            raise WorkspaceNotFoundError()
+        role = await uow.memberships.get_role(access.workspace_id, access.user_id)
+        if role is None:
+            raise WorkspaceNotFoundError()
+        current = await uow.workspaces.get(access.workspace_id)
+        if current is None:
+            raise WorkspaceNotFoundError()
+        changed: list[str] = []
+        if changes.theme is not None and changes.theme != current.theme:
+            changed.append("theme")
+        if name is not None and name != current.name:
+            changed.append("name")
+        if not changed:
+            return MyWorkspaceDTO(workspace=current, role=role)
+        updated = await uow.workspaces.update(
+            access.workspace_id,
+            name if "name" in changed else None,
+            changes.theme if "theme" in changed else None,
+        )
+        if updated is None:
+            raise WorkspaceNotFoundError()
+        await uow.commit()
+    audit.workspace_updated(
+        workspace_id=access.workspace_id, user_id=access.user_id, fields=changed
+    )
+    return MyWorkspaceDTO(workspace=updated, role=role)

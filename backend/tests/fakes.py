@@ -1,5 +1,5 @@
 import uuid
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import TracebackType
@@ -231,6 +231,26 @@ class FakeWorkspaces:
         self._uow.record("get_workspace")
         return self._uow.workspace_records.get(workspace_id)
 
+    async def lock(self, workspace_id: uuid.UUID) -> bool:
+        self._uow.record("lock_workspace")
+        return workspace_id in self._uow.workspace_records
+
+    async def update(
+        self, workspace_id: uuid.UUID, name: str | None, theme: WorkspaceTheme | None
+    ) -> WorkspaceDTO | None:
+        self._uow.record("update_workspace")
+        self._uow.workspace_updates.append((workspace_id, name, theme))
+        current = self._uow.workspace_records.get(workspace_id)
+        if current is None:
+            return None
+        updated = replace(
+            current,
+            name=current.name if name is None else name,
+            theme=current.theme if theme is None else theme,
+        )
+        self._uow.workspace_records[workspace_id] = updated
+        return updated
+
 
 class FakeMemberships:
     def __init__(self, uow: FakeUnitOfWork) -> None:
@@ -283,6 +303,7 @@ class FakeUnitOfWork:
         self.membership_conflict = False
         self.member_rows: dict[uuid.UUID, list[WorkspaceMemberDTO]] = {}
         self.member_limits: list[int] = []
+        self.workspace_updates: list[tuple[uuid.UUID, str | None, WorkspaceTheme | None]] = []
         self.releases = dict(releases or {})
         self.active = False
         self.commits = 0
@@ -465,6 +486,15 @@ class FakeAudit:
         self.recorded.append(("workspace_created", str(workspace_id), str(user_id)))
         if self.uow is not None:
             self.uow.calls.append("workspace_created")
+
+    def workspace_updated(
+        self, workspace_id: uuid.UUID, user_id: uuid.UUID, fields: Sequence[str]
+    ) -> None:
+        self.recorded.append(
+            ("workspace_updated", str(workspace_id), str(user_id), ",".join(sorted(fields)))
+        )
+        if self.uow is not None:
+            self.uow.calls.append("workspace_updated")
 
 
 class FakeSessions:

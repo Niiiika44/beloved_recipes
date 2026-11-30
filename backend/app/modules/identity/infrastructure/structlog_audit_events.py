@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from uuid import UUID
 
 import structlog
@@ -10,4 +11,12 @@ class StructlogAuditEvents:
     def workspace_created(self, workspace_id: UUID, user_id: UUID) -> None:
         self._logger.info(
             "audit.workspace_created", workspace_id=str(workspace_id), user_id=str(user_id)
+        )
+
+    def workspace_updated(self, workspace_id: UUID, user_id: UUID, fields: Sequence[str]) -> None:
+        self._logger.info(
+            "audit.workspace_updated",
+            workspace_id=str(workspace_id),
+            user_id=str(user_id),
+            fields_updated=fields,
         )

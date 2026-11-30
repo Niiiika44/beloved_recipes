@@ -27,3 +27,21 @@ def test_workspace_created_names_the_workspace_and_the_user() -> None:
             "log_level": "info",
         }
     ]
+
+
+def test_workspace_updated_names_the_fields_but_not_their_values() -> None:
+    workspace_id = uuid.uuid7()
+    user_id = uuid.uuid7()
+
+    with structlog.testing.capture_logs() as records:
+        StructlogAuditEvents().workspace_updated(workspace_id, user_id, ["name", "theme"])
+
+    assert records == [
+        {
+            "event": "audit.workspace_updated",
+            "workspace_id": str(workspace_id),
+            "user_id": str(user_id),
+            "fields_updated": ["name", "theme"],
+            "log_level": "info",
+        }
+    ]

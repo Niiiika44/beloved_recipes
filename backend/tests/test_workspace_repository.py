@@ -511,3 +511,151 @@ async def test_members_are_read_in_one_query(session: AsyncSession) -> None:
     await SqlMembershipRepository(session).list_members(workspace.id, limit=11)
 
     assert len(statements) == 1
+
+
+async def _committed_workspace(
+    factory: async_sessionmaker[AsyncSession], name: str = "Дом"
+) -> WorkspaceDTO:
+    async with factory() as session:
+        created = await SqlWorkspaceRepository(session).create(name, WorkspaceTheme.DARK)
+        await session.commit()
+    return created
+
+
+async def _finishes_within(statement: str, params: dict[str, Any], seconds: float) -> bool:
+    async with get_session_factory()() as other:
+        try:
+            async with asyncio.timeout(seconds):
+                await other.execute(text(statement), params)
+        except TimeoutError:
+            await other.rollback()
+            return False
+        await other.rollback()
+        return True
+
+
+async def test_lock_reports_whether_the_workspace_exists(session: AsyncSession) -> None:
+    created = await SqlWorkspaceRepository(session).create("Дом", WorkspaceTheme.LIGHT)
+    repository = SqlWorkspaceRepository(session)
+
+    assert await repository.lock(created.id) is True
+    assert await repository.lock(uuid.uuid7()) is False
+
+
+async def test_lock_makes_workspace_deletion_wait(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    created = await _committed_workspace(committing_factory)
+
+    async with committing_factory() as holder:
+        await SqlWorkspaceRepository(holder).lock(created.id)
+        finished = await _finishes_within(
+            "DELETE FROM workspaces WHERE id = :id", {"id": created.id}, 0.3
+        )
+        await holder.rollback()
+
+    assert finished is False
+    assert await _finishes_within("DELETE FROM workspaces WHERE id = :id", {"id": created.id}, 2)
+
+
+async def test_lock_lets_rows_referencing_the_workspace_be_inserted(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    created = await _committed_workspace(committing_factory)
+    async with committing_factory() as session:
+        user = await _user(session)
+        await session.commit()
+
+    async with committing_factory() as holder:
+        await SqlWorkspaceRepository(holder).lock(created.id)
+        finished = await _finishes_within(
+            "INSERT INTO memberships (user_id, workspace_id, role) VALUES (:user, :ws, 'member')",
+            {"user": user.id, "ws": created.id},
+            0.3,
+        )
+        await holder.rollback()
+
+    assert finished is True
+
+
+async def test_update_changes_only_the_given_name(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    created = await _committed_workspace(committing_factory)
+
+    async with committing_factory() as session:
+        updated = await SqlWorkspaceRepository(session).update(created.id, "Кухня", None)
+        await session.commit()
+
+    assert updated == WorkspaceDTO(
+        id=created.id, name="Кухня", theme=WorkspaceTheme.DARK, created_at=created.created_at
+    )
+
+
+async def test_update_changes_only_the_given_theme(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    created = await _committed_workspace(committing_factory)
+
+    async with committing_factory() as session:
+        updated = await SqlWorkspaceRepository(session).update(
+            created.id, None, WorkspaceTheme.PINK
+        )
+        await session.commit()
+        stored = await session.scalar(
+            text("SELECT theme FROM workspaces WHERE id = :id"), {"id": created.id}
+        )
+
+    assert updated is not None
+    assert (updated.name, updated.theme) == ("Дом", WorkspaceTheme.PINK)
+    assert stored == "pink"
+
+
+async def test_update_moves_updated_at(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    created = await _committed_workspace(committing_factory)
+
+    async with committing_factory() as session:
+        await SqlWorkspaceRepository(session).update(created.id, "Кухня", None)
+        await session.commit()
+        updated_at = await session.scalar(
+            text("SELECT updated_at FROM workspaces WHERE id = :id"), {"id": created.id}
+        )
+
+    assert updated_at > created.created_at
+
+
+async def test_update_of_missing_workspace_returns_none(session: AsyncSession) -> None:
+    assert await SqlWorkspaceRepository(session).update(uuid.uuid7(), "Кухня", None) is None
+
+
+def _set_clause(statements: list[str]) -> str:
+    [statement] = [item for item in statements if item.startswith("UPDATE workspaces")]
+    return statement.split(" WHERE ")[0]
+
+
+@pytest.mark.parametrize(
+    ("name", "theme", "written", "untouched"),
+    [
+        ("Кухня", None, "name", "theme"),
+        (None, WorkspaceTheme.PINK, "theme", "name"),
+    ],
+    ids=["name_only", "theme_only"],
+)
+async def test_update_writes_only_the_given_field(
+    session: AsyncSession,
+    name: str | None,
+    theme: WorkspaceTheme | None,
+    written: str,
+    untouched: str,
+) -> None:
+    created = await SqlWorkspaceRepository(session).create("Дом", WorkspaceTheme.DARK)
+    statements = _count_statements(session)
+
+    await SqlWorkspaceRepository(session).update(created.id, name, theme)
+
+    set_clause = _set_clause(statements)
+    assert f"{written}=" in set_clause
+    assert f"{untouched}=" not in set_clause
+    assert "updated_at=" in set_clause

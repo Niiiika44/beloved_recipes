@@ -194,3 +194,9 @@ class GoogleCallbackDTO:
 class GoogleLoginResultDTO:
     token: str = field(repr=False)
     next: str
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceChangesDTO:
+    name: str | None = None
+    theme: WorkspaceTheme | None = None

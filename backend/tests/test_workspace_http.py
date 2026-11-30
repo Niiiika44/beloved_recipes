@@ -536,3 +536,167 @@ def test_openapi_documents_workspace_reading(app: FastAPI, suffix: str) -> None:
     assert parameter["name"] == "workspace_id"
     assert parameter["in"] == "path"
     assert parameter["schema"]["format"] == "uuid"
+
+
+async def _patch(
+    client: httpx.AsyncClient, workspace_id: str, user: User, body: Any, **headers: str
+) -> httpx.Response:
+    return await client.patch(
+        f"{WORKSPACES}/{workspace_id}",
+        headers={**(await _signed_in(user)), **headers},
+        content=json.dumps(body),
+    )
+
+
+async def test_owner_renames_the_workspace(client: httpx.AsyncClient) -> None:
+    owner = await _user()
+    created = await _own_workspace(client, owner)
+
+    response = await _patch(
+        client, created["id"], owner, {"name": "  Кухня  "}, **{"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {**created, "name": "Кухня"}
+    assert response.headers["cache-control"] == "no-store"
+    me = await client.get(ME, headers=await _signed_in(owner))
+    assert me.json()["workspace"]["name"] == "Кухня"
+
+
+async def test_member_changes_the_theme_for_everyone(client: httpx.AsyncClient) -> None:
+    owner = await _user()
+    created = await _own_workspace(client, owner)
+    member = await _user("boris")
+    await _member_of(created["id"], member)
+
+    response = await _patch(
+        client,
+        created["id"],
+        member,
+        {"theme": "pink"},
+        **{"Content-Type": "application/merge-patch+json"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["role"] == "member"
+    seen_by_owner = await client.get(
+        f"{WORKSPACES}/{created['id']}", headers=await _signed_in(owner)
+    )
+    assert seen_by_owner.json()["theme"] == "pink"
+
+
+@pytest.mark.parametrize("body", [{}, {"name": "Дом"}, {"name": " Дом ", "theme": "light"}])
+async def test_unchanged_workspace_is_not_audited(client: httpx.AsyncClient, body: Any) -> None:
+    owner = await _user()
+    created = await _own_workspace(client, owner)
+
+    with structlog.testing.capture_logs() as records:
+        response = await _patch(
+            client, created["id"], owner, body, **{"Content-Type": "application/json"}
+        )
+
+    assert response.status_code == 200
+    assert response.json() == created
+    assert [record for record in records if record["event"].startswith("audit.")] == []
+
+
+async def test_update_is_audited_with_field_names_only(client: httpx.AsyncClient) -> None:
+    owner = await _user()
+    created = await _own_workspace(client, owner)
+
+    with structlog.testing.capture_logs() as records:
+        await _patch(
+            client,
+            created["id"],
+            owner,
+            {"name": "Тайная кухня"},
+            **{"Content-Type": "application/json"},
+        )
+
+    assert {
+        "event": "audit.workspace_updated",
+        "workspace_id": created["id"],
+        "user_id": str(owner.id),
+        "fields_updated": ["name"],
+        "log_level": "info",
+    } in records
+    assert "Тайная кухня" not in repr(records)
+
+
+@pytest.mark.parametrize(
+    ("body", "problem"),
+    [
+        ({"name": None}, "validation-error"),
+        ({"theme": None}, "validation-error"),
+        ({"theme": "neon"}, "validation-error"),
+        ({"name": "Дом", "owner_id": "x"}, "validation-error"),
+        ({"name": "   "}, "workspace-name-invalid"),
+        ({"name": "я" * 101}, "workspace-name-invalid"),
+    ],
+    ids=["null_name", "null_theme", "unknown_theme", "unknown_field", "blank_name", "long_name"],
+)
+async def test_invalid_patch_is_422_and_changes_nothing(
+    client: httpx.AsyncClient, body: Any, problem: str
+) -> None:
+    owner = await _user()
+    created = await _own_workspace(client, owner)
+
+    response = await _patch(
+        client, created["id"], owner, body, **{"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 422
+    assert response.json()["type"] == f"/problems/{problem}"
+    after = await client.get(f"{WORKSPACES}/{created['id']}", headers=await _signed_in(owner))
+    assert after.json() == created
+
+
+async def test_non_json_patch_is_rejected(client: httpx.AsyncClient) -> None:
+    owner = await _user()
+    created = await _own_workspace(client, owner)
+
+    response = await _patch(
+        client, created["id"], owner, {"name": "Кухня"}, **{"Content-Type": "text/plain"}
+    )
+
+    assert response.status_code == 422
+
+
+async def test_foreign_workspace_cannot_be_patched(client: httpx.AsyncClient) -> None:
+    foreign = await _own_workspace(client, await _user())
+
+    response = await _patch(
+        client,
+        foreign["id"],
+        await _user("boris"),
+        {"name": "Чужое"},
+        **{"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["type"] == "/problems/workspace-not-found"
+
+
+async def test_parallel_edits_of_different_fields_both_survive(client: httpx.AsyncClient) -> None:
+    owner = await _user()
+    created = await _own_workspace(client, owner)
+    member = await _user("boris")
+    await _member_of(created["id"], member)
+    json_type = {"Content-Type": "application/json"}
+
+    responses = await asyncio.gather(
+        _patch(client, created["id"], owner, {"name": "Кухня"}, **json_type),
+        _patch(client, created["id"], member, {"theme": "pink"}, **json_type),
+    )
+
+    assert [response.status_code for response in responses] == [200, 200]
+    final = await client.get(f"{WORKSPACES}/{created['id']}", headers=await _signed_in(owner))
+    assert (final.json()["name"], final.json()["theme"]) == ("Кухня", "pink")
+
+
+def test_openapi_documents_workspace_editing(app: FastAPI) -> None:
+    operation = app.openapi()["paths"][f"{WORKSPACES}/{{workspace_id}}"]["patch"]
+
+    assert operation["summary"]
+    assert operation["tags"] == ["workspaces"]
+    assert {"200", "401", "403", "404", "422"} <= set(operation["responses"])

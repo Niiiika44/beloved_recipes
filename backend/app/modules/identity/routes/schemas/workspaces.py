@@ -34,3 +34,10 @@ class WorkspaceMembersResponse(BaseModel):
     items: list[WorkspaceMemberResponse] = Field(
         ..., description="Members in the order they joined"
     )
+
+
+class UpdateWorkspaceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(default="", description="New workspace name")
+    theme: WorkspaceTheme = Field(default=WorkspaceTheme.LIGHT, description="New color theme")
