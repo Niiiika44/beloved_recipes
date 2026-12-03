@@ -4,6 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.modules.identity.domain.enums import WorkspaceRole, WorkspaceTheme
+from app.modules.identity.service.dto import MyWorkspaceDTO
 
 
 class CreateWorkspaceRequest(BaseModel):
@@ -19,6 +20,16 @@ class WorkspaceDetailResponse(BaseModel):
     theme: WorkspaceTheme = Field(..., description="Color theme")
     role: WorkspaceRole = Field(..., description="Role of the current user")
     created_at: datetime = Field(..., description="When the workspace was created")
+
+
+def workspace_detail(my_workspace: MyWorkspaceDTO) -> WorkspaceDetailResponse:
+    return WorkspaceDetailResponse(
+        id=my_workspace.workspace.id,
+        name=my_workspace.workspace.name,
+        theme=my_workspace.workspace.theme,
+        role=my_workspace.role,
+        created_at=my_workspace.workspace.created_at,
+    )
 
 
 class WorkspaceMemberResponse(BaseModel):

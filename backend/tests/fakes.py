@@ -18,6 +18,7 @@ from app.modules.identity.service.dto import (
     EmailJobDTO,
     InviteAuthorDTO,
     InviteDTO,
+    InvitePreviewDTO,
     InviteRecordDTO,
     MembershipDTO,
     OidcIdentityDTO,
@@ -43,6 +44,7 @@ VERIFIED_AT = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 WORKSPACE_CREATED_AT = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
 INVITE_CREATED_AT = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 INVITE_REVOKED_AT = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
+INVITE_USED_AT = datetime(2026, 12, 2, 13, 0, tzinfo=UTC)
 
 
 def make_user(name: str = "Cook", nickname: str | None = None) -> UserDTO:
@@ -302,10 +304,20 @@ class StoredInvite:
     invite: InviteDTO
     token_hash: bytes = b""
     used_at: datetime | None = None
+    used_by: uuid.UUID | None = None
     revoked_at: datetime | None = None
 
     def is_active(self, now: datetime) -> bool:
         return self.used_at is None and self.revoked_at is None and self.invite.expires_at > now
+
+    def record(self) -> InviteRecordDTO:
+        return InviteRecordDTO(
+            id=self.invite.id,
+            workspace_id=self.workspace_id,
+            used_at=self.used_at,
+            revoked_at=self.revoked_at,
+            expires_at=self.invite.expires_at,
+        )
 
 
 class FakeInvites:
@@ -356,16 +368,40 @@ class FakeInvites:
         stored = self._uow.invite_records.get(invite_id)
         if stored is None or stored.workspace_id != workspace_id:
             return None
-        return InviteRecordDTO(
-            id=invite_id,
-            used_at=stored.used_at,
-            revoked_at=stored.revoked_at,
-            expires_at=stored.invite.expires_at,
-        )
+        return stored.record()
 
     async def mark_revoked(self, invite_id: uuid.UUID) -> None:
         self._uow.record("revoke_invite")
         self._uow.invite_records[invite_id].revoked_at = INVITE_REVOKED_AT
+
+    async def find_by_token_hash(self, token_hash: bytes) -> InviteRecordDTO | None:
+        self._uow.record("find_invite")
+        for stored in self._uow.invite_records.values():
+            if stored.token_hash == token_hash:
+                return stored.record()
+        return None
+
+    async def get_preview(self, invite_id: uuid.UUID) -> InvitePreviewDTO | None:
+        self._uow.record("get_preview")
+        stored = self._uow.invite_records.get(invite_id)
+        if stored is None:
+            return None
+        workspace = self._uow.workspace_records[stored.workspace_id]
+        return InvitePreviewDTO(
+            workspace_name=workspace.name,
+            member_count=sum(
+                membership.workspace_id == stored.workspace_id
+                for membership in self._uow.membership_records.values()
+            ),
+            inviter=stored.invite.created_by,
+            expires_at=stored.invite.expires_at,
+        )
+
+    async def mark_used(self, invite_id: uuid.UUID, user_id: uuid.UUID) -> None:
+        self._uow.record("use_invite")
+        stored = self._uow.invite_records[invite_id]
+        stored.used_at = INVITE_USED_AT
+        stored.used_by = user_id
 
 
 class FakeUnitOfWork:
@@ -565,6 +601,9 @@ class FakeEvents:
     def google_disowned(self, user_id: uuid.UUID) -> None:
         self.recorded.append(("google_disowned", str(user_id)))
 
+    def invite_rejected(self, user_id: uuid.UUID | None, reason: str) -> None:
+        self.recorded.append(("invite_rejected", str(user_id) if user_id else "-", reason))
+
 
 class FakeAudit:
     def __init__(self, uow: FakeUnitOfWork | None = None) -> None:
@@ -598,6 +637,13 @@ class FakeAudit:
         self.recorded.append(("invite_revoked", str(workspace_id), str(user_id), str(invite_id)))
         if self.uow is not None:
             self.uow.calls.append("invite_revoked")
+
+    def member_joined(
+        self, workspace_id: uuid.UUID, user_id: uuid.UUID, invite_id: uuid.UUID
+    ) -> None:
+        self.recorded.append(("member_joined", str(workspace_id), str(user_id), str(invite_id)))
+        if self.uow is not None:
+            self.uow.calls.append("member_joined")
 
 
 class FakeSessions:

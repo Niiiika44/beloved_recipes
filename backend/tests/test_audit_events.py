@@ -83,3 +83,22 @@ def test_invite_revoked_names_the_workspace_the_user_and_the_invite() -> None:
             "log_level": "info",
         }
     ]
+
+
+def test_member_joined_names_the_workspace_the_user_and_the_invite() -> None:
+    workspace_id = uuid.uuid7()
+    user_id = uuid.uuid7()
+    invite_id = uuid.uuid7()
+
+    with structlog.testing.capture_logs() as records:
+        StructlogAuditEvents().member_joined(workspace_id, user_id, invite_id)
+
+    assert records == [
+        {
+            "event": "audit.member_joined",
+            "workspace_id": str(workspace_id),
+            "user_id": str(user_id),
+            "invite_id": str(invite_id),
+            "log_level": "info",
+        }
+    ]

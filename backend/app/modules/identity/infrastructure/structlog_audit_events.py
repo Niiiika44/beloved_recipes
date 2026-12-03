@@ -36,3 +36,11 @@ class StructlogAuditEvents:
             user_id=str(user_id),
             invite_id=str(invite_id),
         )
+
+    def member_joined(self, workspace_id: UUID, user_id: UUID, invite_id: UUID) -> None:
+        self._logger.info(
+            "audit.member_joined",
+            workspace_id=str(workspace_id),
+            user_id=str(user_id),
+            invite_id=str(invite_id),
+        )

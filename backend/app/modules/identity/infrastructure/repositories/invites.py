@@ -6,8 +6,13 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, Row, Select, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.identity.infrastructure.models import Invite, User
-from app.modules.identity.service.dto import InviteAuthorDTO, InviteDTO, InviteRecordDTO
+from app.modules.identity.infrastructure.models import Invite, Membership, User, Workspace
+from app.modules.identity.service.dto import (
+    InviteAuthorDTO,
+    InviteDTO,
+    InvitePreviewDTO,
+    InviteRecordDTO,
+)
 
 
 class SqlInviteRepository:
@@ -85,7 +90,11 @@ class SqlInviteRepository:
         if row is None:
             return None
         return InviteRecordDTO(
-            id=row.id, used_at=row.used_at, revoked_at=row.revoked_at, expires_at=row.expires_at
+            id=row.id,
+            workspace_id=workspace_id,
+            used_at=row.used_at,
+            revoked_at=row.revoked_at,
+            expires_at=row.expires_at,
         )
 
     async def mark_revoked(self, invite_id: UUID) -> None:
@@ -93,5 +102,65 @@ class SqlInviteRepository:
             update(Invite)
             .where(Invite.id == invite_id)
             .values(revoked_at=func.now(), updated_at=func.now())
+        )
+        await self._session.execute(query)
+
+    async def find_by_token_hash(self, token_hash: bytes) -> InviteRecordDTO | None:
+        query = select(
+            Invite.id, Invite.workspace_id, Invite.used_at, Invite.revoked_at, Invite.expires_at
+        ).where(Invite.token_hash == token_hash)
+        result = await self._session.execute(query)
+        row = result.one_or_none()
+        if row is None:
+            return None
+        return InviteRecordDTO(
+            id=row.id,
+            workspace_id=row.workspace_id,
+            used_at=row.used_at,
+            revoked_at=row.revoked_at,
+            expires_at=row.expires_at,
+        )
+
+    async def get_preview(self, invite_id: UUID) -> InvitePreviewDTO | None:
+        member_count = (
+            select(func.count())
+            .select_from(Membership)
+            .where(Membership.workspace_id == Invite.workspace_id)
+            .scalar_subquery()
+            .label("member_count")
+        )
+        query = (
+            select(
+                Workspace.name,
+                member_count,
+                Invite.created_by,
+                Invite.expires_at,
+                User.nickname,
+                User.display_name,
+            )
+            .select_from(Invite)
+            .join(Workspace, onclause=Workspace.id == Invite.workspace_id)
+            .outerjoin(User, onclause=User.id == Invite.created_by)
+            .where(Invite.id == invite_id)
+        )
+        result = await self._session.execute(query)
+        row = result.one_or_none()
+        if row is None:
+            return None
+        inviter = None
+        if row.created_by is not None:
+            inviter = InviteAuthorDTO(nickname=row.nickname, display_name=row.display_name)
+        return InvitePreviewDTO(
+            workspace_name=row.name,
+            member_count=row.member_count,
+            inviter=inviter,
+            expires_at=row.expires_at,
+        )
+
+    async def mark_used(self, invite_id: UUID, user_id: UUID) -> None:
+        query = (
+            update(Invite)
+            .where(Invite.id == invite_id)
+            .values(used_at=func.now(), updated_at=func.now(), used_by=user_id)
         )
         await self._session.execute(query)

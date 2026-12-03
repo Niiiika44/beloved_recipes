@@ -1,4 +1,5 @@
 import hashlib
+import re
 import secrets
 from datetime import datetime, timedelta
 
@@ -6,6 +7,7 @@ from app.modules.identity.domain.enums import InviteStatus
 
 INVITE_TTL = timedelta(days=7)
 ACTIVE_INVITES_PER_WORKSPACE = 10
+INVITE_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
 def new_invite_token() -> str:
@@ -30,3 +32,7 @@ def invite_status(
     if now >= expires_at:
         return InviteStatus.EXPIRED
     return InviteStatus.ACTIVE
+
+
+def is_well_formed_invite_token(token: str) -> bool:
+    return INVITE_TOKEN_PATTERN.fullmatch(token) is not None

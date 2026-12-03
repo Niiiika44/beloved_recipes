@@ -67,3 +67,8 @@ class StructlogSecurityEvents:
 
     def google_disowned(self, user_id: UUID) -> None:
         self._logger.info("security.google_disowned", user_id=str(user_id))
+
+    def invite_rejected(self, user_id: UUID | None, reason: str) -> None:
+        self._logger.info(
+            "security.invite_rejected", user_id=str(user_id) if user_id else None, reason=reason
+        )

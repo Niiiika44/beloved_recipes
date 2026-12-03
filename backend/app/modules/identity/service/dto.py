@@ -225,6 +225,21 @@ class CreatedInviteDTO:
 @dataclass(frozen=True, slots=True)
 class InviteRecordDTO:
     id: UUID
+    workspace_id: UUID
     used_at: datetime | None
     revoked_at: datetime | None
     expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class InvitePreviewDTO:
+    workspace_name: str
+    member_count: int
+    inviter: InviteAuthorDTO | None
+    expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class InviteRedemptionDTO:
+    token: str = field(repr=False)
+    client_ip: str | None

@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
-from app.modules.identity.service.dto import InviteDTO, InviteRecordDTO
+from app.modules.identity.service.dto import InviteDTO, InvitePreviewDTO, InviteRecordDTO
 
 
 class InviteRepository(Protocol):
@@ -21,3 +21,9 @@ class InviteRepository(Protocol):
     ) -> InviteRecordDTO | None: ...
 
     async def mark_revoked(self, invite_id: UUID) -> None: ...
+
+    async def find_by_token_hash(self, token_hash: bytes) -> InviteRecordDTO | None: ...
+
+    async def get_preview(self, invite_id: UUID) -> InvitePreviewDTO | None: ...
+
+    async def mark_used(self, invite_id: UUID, user_id: UUID) -> None: ...

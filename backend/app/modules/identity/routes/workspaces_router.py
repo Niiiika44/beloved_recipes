@@ -27,10 +27,10 @@ from app.modules.identity.routes.schemas.workspaces import (
     WorkspaceDetailResponse,
     WorkspaceMemberResponse,
     WorkspaceMembersResponse,
+    workspace_detail,
 )
 from app.modules.identity.service.dto import (
     InviteDTO,
-    MyWorkspaceDTO,
     NewWorkspaceDTO,
     UserDTO,
     WorkspaceAccessDTO,
@@ -69,16 +69,6 @@ def _invite(invite: InviteDTO) -> InviteResponse:
     )
 
 
-def _detail(my_workspace: MyWorkspaceDTO) -> WorkspaceDetailResponse:
-    return WorkspaceDetailResponse(
-        id=my_workspace.workspace.id,
-        name=my_workspace.workspace.name,
-        theme=my_workspace.workspace.theme,
-        role=my_workspace.role,
-        created_at=my_workspace.workspace.created_at,
-    )
-
-
 @router.post(
     "",
     status_code=status.HTTP_201_CREATED,
@@ -111,7 +101,7 @@ async def post_workspace(
     )
     response.headers["Cache-Control"] = "no-store"
     response.headers["Location"] = f"{API_V1_PREFIX}{WORKSPACES_PATH}/{created.workspace.id}"
-    return _detail(created)
+    return workspace_detail(created)
 
 
 @router.get(
@@ -131,7 +121,7 @@ async def get_workspace_detail(
 ) -> WorkspaceDetailResponse:
     my_workspace = await get_workspace(access=access, uow=uow)
     response.headers["Cache-Control"] = "no-store"
-    return _detail(my_workspace)
+    return workspace_detail(my_workspace)
 
 
 @router.patch(
@@ -154,7 +144,7 @@ async def patch_workspace(
     changes = WorkspaceChangesDTO(**request.model_dump(exclude_unset=True))
     updated = await update_workspace(access=access, changes=changes, uow=uow, audit=audit)
     response.headers["Cache-Control"] = "no-store"
-    return _detail(updated)
+    return workspace_detail(updated)
 
 
 @router.get(

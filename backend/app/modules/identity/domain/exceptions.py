@@ -155,3 +155,17 @@ class InviteUsedError(ConflictError):
 
     def __init__(self) -> None:
         super().__init__("Invite has already been used")
+
+
+class InviteExpiredError(InvalidInputError):
+    code = "invite_expired"
+
+    def __init__(self) -> None:
+        super().__init__("Invite is expired")
+
+
+class InviteRevokedError(InvalidInputError):
+    code = "invite_revoked"
+
+    def __init__(self) -> None:
+        super().__init__("Invite is revoked")

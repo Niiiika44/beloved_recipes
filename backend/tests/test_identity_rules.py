@@ -30,7 +30,9 @@ from app.modules.identity.domain.exceptions import (
     InvalidNicknameError,
     InvalidTokenError,
     InvalidWorkspaceNameError,
+    InviteExpiredError,
     InviteNotFoundError,
+    InviteRevokedError,
     InviteUsedError,
     NicknameProblem,
     NicknameRequiredError,
@@ -44,10 +46,12 @@ from app.modules.identity.domain.invites import (
     INVITE_TTL,
     invite_status,
     invite_token_hash,
+    is_well_formed_invite_token,
     new_invite_token,
 )
 from app.modules.identity.domain.limits import (
     INVITE_CREATE_LIMIT,
+    INVITE_REDEEM_IP_LIMIT,
     NICKNAME_CHANGE_LIMIT,
     NICKNAME_CHECK_LIMIT,
     REGISTRATION_EMAIL_LIMIT,
@@ -594,6 +598,8 @@ def test_every_reason_has_a_message(messages: Mapping[str, str], problems: objec
         (AlreadyInWorkspaceError(), ConflictError, "already_in_workspace", 409),
         (InviteNotFoundError(), NotFoundError, "invite_not_found", 404),
         (InviteUsedError(), ConflictError, "invite_used", 409),
+        (InviteExpiredError(), InvalidInputError, "invite_expired", 422),
+        (InviteRevokedError(), InvalidInputError, "invite_revoked", 422),
         (QuotaExceededError("invites", 10), ConflictError, "quota_exceeded", 409),
     ],
 )
@@ -733,3 +739,35 @@ def test_quota_error_names_the_quota_and_its_limit() -> None:
     assert error.quota == "members"
     assert error.limit == 10
     assert error.message == "Quota members of 10 is exhausted"
+
+
+def test_issued_token_is_well_formed() -> None:
+    assert all(is_well_formed_invite_token(new_invite_token()) for _ in range(50))
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "a" * 42,
+        "a" * 44,
+        "a" * 42 + "+",
+        "a" * 42 + "/",
+        "a" * 42 + "=",
+        "a" * 42 + " ",
+        "a" * 42 + "я",
+        "",
+        "a" * 43 + "\n",
+    ],
+    ids=["42", "44", "plus", "slash", "padding", "space", "cyrillic", "empty", "newline"],
+)
+def test_malformed_tokens_are_rejected_without_a_lookup(token: str) -> None:
+    assert is_well_formed_invite_token(token) is False
+
+
+@pytest.mark.parametrize("token", ["A" * 43, "-" * 43, "_" * 43, "aZ09-_" * 7 + "x"])
+def test_url_safe_tokens_of_43_characters_are_well_formed(token: str) -> None:
+    assert is_well_formed_invite_token(token) is True
+
+
+def test_invite_redeem_limit_is_ten_per_minute_per_ip() -> None:
+    assert RateLimit(limit=10, window=timedelta(minutes=1)) == INVITE_REDEEM_IP_LIMIT

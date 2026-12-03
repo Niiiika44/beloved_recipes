@@ -3,7 +3,7 @@ import contextlib
 import hashlib
 import uuid
 from collections.abc import AsyncIterator
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, Self
 
 import pytest
@@ -13,20 +13,32 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.core.exceptions import QuotaExceededError
-from app.modules.identity.domain.enums import WorkspaceRole
+from app.modules.identity.domain.enums import WorkspaceRole, WorkspaceTheme
+from app.modules.identity.domain.exceptions import InviteNotFoundError, InviteRevokedError
+from app.modules.identity.domain.invites import new_invite_token
 from app.modules.identity.infrastructure.models import Invite, Membership, User, Workspace
 from app.modules.identity.infrastructure.repositories.invites import SqlInviteRepository
 from app.modules.identity.infrastructure.repositories.memberships import SqlMembershipRepository
+from app.modules.identity.infrastructure.repositories.users import SqlUserRepository
+from app.modules.identity.infrastructure.repositories.workspaces import SqlWorkspaceRepository
 from app.modules.identity.infrastructure.uow import SqlAlchemyUnitOfWork
 from app.modules.identity.service.dto import (
     CreatedInviteDTO,
     InviteAuthorDTO,
     InviteDTO,
+    InvitePreviewDTO,
     InviteRecordDTO,
+    InviteRedemptionDTO,
+    MembershipDTO,
+    MyWorkspaceDTO,
     WorkspaceAccessDTO,
+    WorkspaceDTO,
+    WorkspaceMemberDTO,
 )
-from app.modules.identity.service.invites import create_invite
+from app.modules.identity.service.invites import accept_invite, create_invite
 from app.modules.identity.service.ports.invite_repository import InviteRepository
+from app.modules.identity.service.ports.membership_repository import MembershipRepository
+from app.modules.identity.service.ports.workspace_repository import WorkspaceRepository
 
 WEEK = timedelta(days=7)
 
@@ -310,7 +322,11 @@ async def test_record_carries_what_decides_the_status(session: AsyncSession) -> 
     record = await SqlInviteRepository(session).get_record_for_update(workspace.id, invite.id)
 
     assert record == InviteRecordDTO(
-        id=invite.id, used_at=now, revoked_at=None, expires_at=invite.expires_at
+        id=invite.id,
+        workspace_id=workspace.id,
+        used_at=now,
+        revoked_at=None,
+        expires_at=invite.expires_at,
     )
     assert type(record) is InviteRecordDTO
 
@@ -429,6 +445,15 @@ class MeetingInvites:
     async def mark_revoked(self, invite_id: uuid.UUID) -> None:
         await self._inner.mark_revoked(invite_id)
 
+    async def find_by_token_hash(self, token_hash: bytes) -> InviteRecordDTO | None:
+        return await self._inner.find_by_token_hash(token_hash)
+
+    async def get_preview(self, invite_id: uuid.UUID) -> InvitePreviewDTO | None:
+        return await self._inner.get_preview(invite_id)
+
+    async def mark_used(self, invite_id: uuid.UUID, user_id: uuid.UUID) -> None:
+        await self._inner.mark_used(invite_id, user_id)
+
 
 class MeetingUnitOfWork(SqlAlchemyUnitOfWork):
     def __init__(
@@ -479,3 +504,386 @@ async def test_two_creations_meeting_at_the_last_free_slot_make_one_invite(
     assert (refusal.quota, refusal.limit) == ("invites", 10)
     async with committing_factory() as session:
         assert await session.scalar(select(func.count()).select_from(Invite)) == 10
+
+
+async def test_preview_shows_the_workspace_its_size_the_inviter_and_the_deadline(
+    session: AsyncSession,
+) -> None:
+    author = await _user(session, nickname="anna")
+    workspace = await _workspace(session, author, await _user(session), await _user(session))
+    invite = await _invite(session, workspace, author)
+
+    preview = await SqlInviteRepository(session).get_preview(invite.id)
+
+    assert preview == InvitePreviewDTO(
+        workspace_name="Дом",
+        member_count=3,
+        inviter=InviteAuthorDTO(nickname="anna", display_name=author.display_name),
+        expires_at=invite.expires_at,
+    )
+    assert type(preview) is InvitePreviewDTO
+
+
+async def test_preview_counts_only_members_of_the_invited_workspace(
+    session: AsyncSession,
+) -> None:
+    author = await _user(session)
+    small = await _workspace(session, author)
+    await _workspace(session, *[await _user(session) for _ in range(4)])
+    invite = await _invite(session, small, author)
+
+    preview = await SqlInviteRepository(session).get_preview(invite.id)
+
+    assert preview is not None
+    assert preview.member_count == 1
+
+
+async def test_preview_of_an_invite_by_a_deleted_author_has_no_inviter(
+    session: AsyncSession,
+) -> None:
+    owner = await _user(session)
+    author = await _user(session)
+    workspace = await _workspace(session, owner, author)
+    invite = await _invite(session, workspace, author)
+    await session.execute(text("DELETE FROM users WHERE id = :id"), {"id": author.id})
+    session.expunge_all()
+
+    preview = await SqlInviteRepository(session).get_preview(invite.id)
+
+    assert preview is not None
+    assert preview.inviter is None
+    assert preview.member_count == 1
+
+
+async def test_preview_does_not_judge_the_invite(session: AsyncSession) -> None:
+    author = await _user(session)
+    workspace = await _workspace(session, author)
+    now = await _now(session)
+    invite = await _invite(
+        session, workspace, author, used_at=now, revoked_at=now, expires_at=now - WEEK
+    )
+
+    preview = await SqlInviteRepository(session).get_preview(invite.id)
+
+    assert preview is not None
+    assert preview.expires_at == now - WEEK
+
+
+async def test_preview_of_an_unknown_invite_is_none(session: AsyncSession) -> None:
+    author = await _user(session)
+    await _invite(session, await _workspace(session, author), author)
+
+    assert await SqlInviteRepository(session).get_preview(uuid.uuid7()) is None
+
+
+async def test_preview_is_read_in_one_query(session: AsyncSession) -> None:
+    author = await _user(session)
+    workspace = await _workspace(session, author, await _user(session))
+    invite = await _invite(session, workspace, author)
+    session.expunge_all()
+    statements = _statements(session)
+
+    await SqlInviteRepository(session).get_preview(invite.id)
+
+    assert len(statements) == 1
+
+
+async def test_token_hash_finds_the_record_with_its_workspace(session: AsyncSession) -> None:
+    author = await _user(session)
+    workspace = await _workspace(session, author)
+    now = await _now(session)
+    invite = await _invite(
+        session, workspace, author, token_hash=_hash("token"), used_at=now, used_by=author.id
+    )
+
+    record = await SqlInviteRepository(session).find_by_token_hash(_hash("token"))
+
+    assert record == InviteRecordDTO(
+        id=invite.id,
+        workspace_id=workspace.id,
+        used_at=now,
+        revoked_at=None,
+        expires_at=invite.expires_at,
+    )
+    assert type(record) is InviteRecordDTO
+
+
+async def test_unknown_token_hash_finds_nothing(session: AsyncSession) -> None:
+    author = await _user(session)
+    await _invite(session, await _workspace(session, author), author, token_hash=_hash("token"))
+
+    assert await SqlInviteRepository(session).find_by_token_hash(_hash("other")) is None
+
+
+async def test_lookup_by_token_takes_no_lock(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with committing_factory() as session:
+        author = await _user(session)
+        invite = await _invite(
+            session, await _workspace(session, author), author, token_hash=_hash("token")
+        )
+        await session.commit()
+
+    async with committing_factory() as reader:
+        await SqlInviteRepository(reader).find_by_token_hash(_hash("token"))
+        finished = await _finishes_within(
+            "UPDATE invites SET revoked_at = now() WHERE id = :id", {"id": invite.id}, 2
+        )
+        await reader.rollback()
+
+    assert finished is True
+
+
+async def test_mark_used_stamps_the_user_and_the_database_time(session: AsyncSession) -> None:
+    author = await _user(session)
+    guest = await _user(session)
+    workspace = await _workspace(session, author)
+    invite = await _invite(session, workspace, author)
+    other = await _invite(session, workspace, author)
+    now = await _now(session)
+
+    await SqlInviteRepository(session).mark_used(invite.id, guest.id)
+
+    rows = await session.execute(
+        text("SELECT id, used_at, used_by, updated_at FROM invites WHERE id IN (:a, :b)"),
+        {"a": invite.id, "b": other.id},
+    )
+    stamped = {row.id: (row.used_at, row.used_by, row.updated_at) for row in rows}
+    assert stamped[invite.id] == (now, guest.id, now)
+    assert stamped[other.id][:2] == (None, None)
+
+
+class MeetingWorkspaces:
+    def __init__(self, inner: WorkspaceRepository, rendezvous: Rendezvous) -> None:
+        self._inner = inner
+        self._rendezvous = rendezvous
+
+    async def create(self, name: str, theme: WorkspaceTheme) -> WorkspaceDTO:
+        return await self._inner.create(name, theme)
+
+    async def lock(self, workspace_id: uuid.UUID) -> bool:
+        await self._rendezvous.meet()
+        return await self._inner.lock(workspace_id)
+
+    async def get(self, workspace_id: uuid.UUID) -> WorkspaceDTO | None:
+        return await self._inner.get(workspace_id)
+
+    async def update(
+        self, workspace_id: uuid.UUID, name: str | None, theme: WorkspaceTheme | None
+    ) -> WorkspaceDTO | None:
+        return await self._inner.update(workspace_id, name, theme)
+
+
+class LockMeetingUnitOfWork(SqlAlchemyUnitOfWork):
+    def __init__(
+        self, session_factory: async_sessionmaker[AsyncSession], rendezvous: Rendezvous
+    ) -> None:
+        super().__init__(session_factory)
+        self._rendezvous = rendezvous
+
+    async def __aenter__(self) -> Self:
+        await super().__aenter__()
+        self.workspaces = MeetingWorkspaces(self.workspaces, self._rendezvous)
+        return self
+
+
+class CountMeetingMemberships:
+    def __init__(self, inner: MembershipRepository, rendezvous: Rendezvous) -> None:
+        self._inner = inner
+        self._rendezvous = rendezvous
+
+    async def add(self, workspace_id: uuid.UUID, user_id: uuid.UUID, role: WorkspaceRole) -> bool:
+        return await self._inner.add(workspace_id, user_id, role)
+
+    async def get_by_user(self, user_id: uuid.UUID) -> MembershipDTO | None:
+        return await self._inner.get_by_user(user_id)
+
+    async def get_role(self, workspace_id: uuid.UUID, user_id: uuid.UUID) -> WorkspaceRole | None:
+        return await self._inner.get_role(workspace_id, user_id)
+
+    async def list_members(self, workspace_id: uuid.UUID, limit: int) -> list[WorkspaceMemberDTO]:
+        return await self._inner.list_members(workspace_id, limit)
+
+    async def count(self, workspace_id: uuid.UUID) -> int:
+        await self._rendezvous.meet()
+        return await self._inner.count(workspace_id)
+
+
+class CountMeetingUnitOfWork(SqlAlchemyUnitOfWork):
+    def __init__(
+        self, session_factory: async_sessionmaker[AsyncSession], rendezvous: Rendezvous
+    ) -> None:
+        super().__init__(session_factory)
+        self._rendezvous = rendezvous
+
+    async def __aenter__(self) -> Self:
+        await super().__aenter__()
+        self.memberships = CountMeetingMemberships(self.memberships, self._rendezvous)
+        return self
+
+
+async def _accept(
+    factory: async_sessionmaker[AsyncSession],
+    user: User,
+    token: str,
+    uow: SqlAlchemyUnitOfWork,
+    **quota: int,
+) -> MyWorkspaceDTO:
+    async with factory() as session:
+        user_dto = await SqlUserRepository(session).get(user.id)
+    assert user_dto is not None
+    return await accept_invite(
+        user_dto,
+        InviteRedemptionDTO(token=token, client_ip="198.51.100.1"),
+        uow,
+        FakeLimiter(),
+        FakeAudit(),
+        FakeEvents(),
+        datetime.now(UTC),
+        **quota,
+    )
+
+
+async def _scalar(factory: async_sessionmaker[AsyncSession], statement: str, **params: Any) -> Any:
+    async with factory() as session:
+        return await session.scalar(text(statement), params)
+
+
+async def test_two_people_meeting_at_one_link_make_one_member(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    token = new_invite_token()
+    async with committing_factory() as session:
+        owner, first, second = [await _user(session) for _ in range(3)]
+        workspace = await _workspace(session, owner)
+        await _invite(session, workspace, owner, token_hash=_hash(token))
+        await session.commit()
+    rendezvous = Rendezvous(parties=2, patience_seconds=0.5)
+
+    outcomes = await asyncio.gather(
+        _accept(
+            committing_factory, first, token, LockMeetingUnitOfWork(committing_factory, rendezvous)
+        ),
+        _accept(
+            committing_factory, second, token, LockMeetingUnitOfWork(committing_factory, rendezvous)
+        ),
+        return_exceptions=True,
+    )
+
+    assert sorted(type(outcome).__name__ for outcome in outcomes) == [
+        "InviteUsedError",
+        "MyWorkspaceDTO",
+    ]
+    winner = first if isinstance(outcomes[0], MyWorkspaceDTO) else second
+    members = await _scalar(
+        committing_factory,
+        "SELECT count(*) FROM memberships WHERE workspace_id = :id",
+        id=workspace.id,
+    )
+    used_by = await _scalar(committing_factory, "SELECT used_by FROM invites")
+    assert members == 2
+    assert used_by == winner.id
+
+
+async def test_two_people_meeting_at_the_last_seat_make_one_member(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    tokens = [new_invite_token(), new_invite_token()]
+    async with committing_factory() as session:
+        owner, first, second = [await _user(session) for _ in range(3)]
+        workspace = await _workspace(session, owner)
+        for token in tokens:
+            await _invite(session, workspace, owner, token_hash=_hash(token))
+        await session.commit()
+    rendezvous = Rendezvous(parties=2, patience_seconds=0.5)
+
+    outcomes = await asyncio.gather(
+        _accept(
+            committing_factory,
+            first,
+            tokens[0],
+            CountMeetingUnitOfWork(committing_factory, rendezvous),
+            members_quota=2,
+        ),
+        _accept(
+            committing_factory,
+            second,
+            tokens[1],
+            CountMeetingUnitOfWork(committing_factory, rendezvous),
+            members_quota=2,
+        ),
+        return_exceptions=True,
+    )
+
+    assert sorted(type(outcome).__name__ for outcome in outcomes) == [
+        "MyWorkspaceDTO",
+        "QuotaExceededError",
+    ]
+    members = await _scalar(
+        committing_factory,
+        "SELECT count(*) FROM memberships WHERE workspace_id = :id",
+        id=workspace.id,
+    )
+    used = await _scalar(
+        committing_factory, "SELECT count(*) FROM invites WHERE used_at IS NOT NULL"
+    )
+    assert members == 2
+    assert used == 1
+
+
+async def test_accept_waits_for_a_deletion_of_the_workspace_and_finds_nothing(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    token = new_invite_token()
+    async with committing_factory() as session:
+        owner, guest = await _user(session), await _user(session)
+        workspace = await _workspace(session, owner)
+        await _invite(session, workspace, owner, token_hash=_hash(token))
+        await session.commit()
+
+    async with committing_factory() as deleting:
+        await deleting.execute(text("DELETE FROM workspaces WHERE id = :id"), {"id": workspace.id})
+        accepting = asyncio.create_task(
+            _accept(committing_factory, guest, token, SqlAlchemyUnitOfWork(committing_factory))
+        )
+        await asyncio.sleep(0.3)
+        waited = not accepting.done()
+        await deleting.commit()
+    [outcome] = await asyncio.gather(accepting, return_exceptions=True)
+
+    assert waited is True
+    assert isinstance(outcome, InviteNotFoundError)
+    assert (
+        await _scalar(
+            committing_factory,
+            "SELECT count(*) FROM memberships WHERE user_id = :id",
+            id=guest.id,
+        )
+        == 0
+    )
+
+
+async def test_accept_waiting_behind_a_revocation_does_not_deadlock(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    token = new_invite_token()
+    async with committing_factory() as session:
+        owner, guest = await _user(session), await _user(session)
+        workspace = await _workspace(session, owner)
+        invite = await _invite(session, workspace, owner, token_hash=_hash(token))
+        await session.commit()
+
+    async with committing_factory() as revoking:
+        await SqlWorkspaceRepository(revoking).lock(workspace.id)
+        accepting = asyncio.create_task(
+            _accept(committing_factory, guest, token, SqlAlchemyUnitOfWork(committing_factory))
+        )
+        await asyncio.sleep(0.3)
+        record = await SqlInviteRepository(revoking).get_record_for_update(workspace.id, invite.id)
+        await SqlInviteRepository(revoking).mark_revoked(invite.id)
+        await revoking.commit()
+    [outcome] = await asyncio.gather(accepting, return_exceptions=True)
+
+    assert record is not None
+    assert isinstance(outcome, InviteRevokedError)
