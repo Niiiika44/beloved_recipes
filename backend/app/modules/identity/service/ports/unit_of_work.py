@@ -2,6 +2,7 @@ from types import TracebackType
 from typing import Protocol, Self
 
 from app.modules.identity.service.ports.email_job_repository import EmailJobRepository
+from app.modules.identity.service.ports.invite_repository import InviteRepository
 from app.modules.identity.service.ports.membership_repository import MembershipRepository
 from app.modules.identity.service.ports.nickname_repository import NicknameRepository
 from app.modules.identity.service.ports.password_repository import PasswordRepository
@@ -16,6 +17,7 @@ class UnitOfWork(Protocol):
     email_jobs: EmailJobRepository
     workspaces: WorkspaceRepository
     memberships: MembershipRepository
+    invites: InviteRepository
 
     async def commit(self) -> None: ...
 

@@ -6,11 +6,18 @@ from typing import Any
 import httpx
 import pytest
 import structlog
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, field_validator
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, ValidationError, field_validator
 
-from app.api.exceptions import CATEGORY_PROBLEMS, headers_for, problem_type, spec_for
-from app.api.schemas import BLANK_TYPE
+from app.api.exceptions import (
+    CATEGORY_PROBLEMS,
+    extensions_for,
+    headers_for,
+    problem_response,
+    problem_type,
+    spec_for,
+)
+from app.api.schemas import BLANK_TYPE, ProblemDetail
 from app.core.exceptions import (
     AppError,
     ConflictError,
@@ -20,6 +27,7 @@ from app.core.exceptions import (
     NotAuthenticatedError,
     NotFoundError,
     PermissionDeniedError,
+    QuotaExceededError,
     RateLimitedError,
 )
 from app.main import create_app
@@ -55,6 +63,10 @@ class CacheUnreachableError(DependencyUnavailableError):
 
 class LoginThrottledError(RateLimitedError):
     code = "login_throttled"
+
+
+class SeatsExhaustedError(QuotaExceededError):
+    code = "seats_exhausted"
 
 
 class InvalidPinError(FieldError):
@@ -176,6 +188,14 @@ def _build_app() -> FastAPI:
     @app.get("/t/field")
     async def field() -> None:
         raise InvalidPinError("too_short")
+
+    @app.get("/t/quota")
+    async def quota() -> None:
+        raise QuotaExceededError("recipes", 500)
+
+    @app.get("/t/quota-sub")
+    async def quota_sub() -> None:
+        raise SeatsExhaustedError("seats", 3)
 
     return app
 
@@ -538,3 +558,68 @@ async def test_other_invalid_input_has_no_errors(client: httpx.AsyncClient) -> N
     body = (await client.get("/t/invalid")).json()
 
     assert "errors" not in body
+
+
+def _request() -> Request:
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "scheme": "http",
+            "server": ("test", 80),
+            "path": "/t/quota",
+            "root_path": "",
+            "query_string": b"",
+            "headers": [],
+        }
+    )
+
+
+async def test_quota_error_is_409_with_quota_and_limit(client: httpx.AsyncClient) -> None:
+    response = await client.get("/t/quota")
+    body = response.json()
+
+    assert response.status_code == 409
+    assert response.headers["content-type"] == PROBLEM_JSON
+    assert body["type"] == "/problems/quota-exceeded"
+    assert body["title"] == "Conflict"
+    assert body["quota"] == "recipes"
+    assert body["limit"] == 500
+    assert body["detail"] == "Quota recipes of 500 is exhausted"
+
+
+async def test_quota_subclass_keeps_quota_and_limit(client: httpx.AsyncClient) -> None:
+    body = (await client.get("/t/quota-sub")).json()
+
+    assert body["type"] == "/problems/seats-exhausted"
+    assert (body["quota"], body["limit"]) == ("seats", 3)
+
+
+@pytest.mark.parametrize(
+    "path", ["/t/not-found", "/t/conflict", "/t/rate-limited", "/t/field", "/t/boom", "/nope"]
+)
+async def test_other_problems_have_no_quota_fields(client: httpx.AsyncClient, path: str) -> None:
+    body = (await client.get(path)).json()
+
+    assert "quota" not in body
+    assert "limit" not in body
+
+
+def test_extensions_for_is_empty_for_other_errors() -> None:
+    assert extensions_for(RecipeNotFoundError("x")) == {}
+    assert extensions_for(QuotaExceededError("tags", 100)) == {"quota": "tags", "limit": 100}
+
+
+def test_problem_detail_refuses_unknown_extension() -> None:
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        ProblemDetail.model_validate({"title": "Conflict", "status": 409, "quotas": "recipes"})
+
+
+async def test_unknown_extension_fails_the_response_at_once() -> None:
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        problem_response(_request(), status=409, title="Conflict", extensions={"limits": 5})
+
+
+async def test_extension_cannot_repeat_a_standard_field() -> None:
+    with pytest.raises(TypeError, match="status"):
+        problem_response(_request(), status=409, title="Conflict", extensions={"status": 200})

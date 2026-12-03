@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -73,3 +73,12 @@ class SqlMembershipRepository:
             )
             for row in result
         ]
+
+    async def count(self, workspace_id: UUID) -> int:
+        query = (
+            select(func.count())
+            .select_from(Membership)
+            .where(Membership.workspace_id == workspace_id)
+        )
+        result = await self._session.execute(query)
+        return result.scalar_one()

@@ -1,0 +1,97 @@
+from collections.abc import Sequence
+from datetime import datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import ColumnElement, Row, Select, func, insert, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.identity.infrastructure.models import Invite, User
+from app.modules.identity.service.dto import InviteAuthorDTO, InviteDTO, InviteRecordDTO
+
+
+class SqlInviteRepository:
+    def __init__(self, session: AsyncSession):
+        self._session = session
+
+    def _select(self) -> Select[Any]:
+        return select(
+            Invite.id,
+            Invite.created_by,
+            Invite.created_at,
+            Invite.expires_at,
+            User.nickname,
+            User.display_name,
+        ).outerjoin(User, onclause=User.id == Invite.created_by)
+
+    def _to_dto(self, row: Row[Any]) -> InviteDTO:
+        author = None
+        if row.created_by is not None:
+            author = InviteAuthorDTO(nickname=row.nickname, display_name=row.display_name)
+        return InviteDTO(
+            id=row.id, created_by=author, created_at=row.created_at, expires_at=row.expires_at
+        )
+
+    def _active(self, workspace_id: UUID, now: datetime) -> Sequence[ColumnElement[bool]]:
+        return (
+            Invite.workspace_id == workspace_id,
+            Invite.used_at.is_(None),
+            Invite.revoked_at.is_(None),
+            Invite.expires_at > now,
+        )
+
+    async def create(
+        self, workspace_id: UUID, created_by: UUID, token_hash: bytes, ttl: timedelta
+    ) -> InviteDTO:
+        query = (
+            insert(Invite)
+            .values(
+                workspace_id=workspace_id,
+                created_by=created_by,
+                token_hash=token_hash,
+                expires_at=func.now() + ttl,
+            )
+            .returning(Invite.id)
+        )
+        invite_id = (await self._session.execute(query)).scalar_one()
+        result = await self._session.execute(self._select().where(Invite.id == invite_id))
+        return self._to_dto(result.one())
+
+    async def count_active(self, workspace_id: UUID, now: datetime) -> int:
+        query = select(func.count()).select_from(Invite).where(*self._active(workspace_id, now))
+        result = await self._session.execute(query)
+        return result.scalar_one()
+
+    async def list_active(self, workspace_id: UUID, now: datetime, limit: int) -> list[InviteDTO]:
+        query = (
+            self._select()
+            .where(*self._active(workspace_id, now))
+            .order_by(Invite.created_at.desc(), Invite.id.desc())
+            .limit(limit)
+        )
+        result = await self._session.execute(query)
+        return [self._to_dto(row) for row in result]
+
+    async def get_record_for_update(
+        self, workspace_id: UUID, invite_id: UUID
+    ) -> InviteRecordDTO | None:
+        query = (
+            select(Invite.id, Invite.used_at, Invite.revoked_at, Invite.expires_at)
+            .where(Invite.id == invite_id, Invite.workspace_id == workspace_id)
+            .with_for_update()
+        )
+        result = await self._session.execute(query)
+        row = result.one_or_none()
+        if row is None:
+            return None
+        return InviteRecordDTO(
+            id=row.id, used_at=row.used_at, revoked_at=row.revoked_at, expires_at=row.expires_at
+        )
+
+    async def mark_revoked(self, invite_id: UUID) -> None:
+        query = (
+            update(Invite)
+            .where(Invite.id == invite_id)
+            .values(revoked_at=func.now(), updated_at=func.now())
+        )
+        await self._session.execute(query)

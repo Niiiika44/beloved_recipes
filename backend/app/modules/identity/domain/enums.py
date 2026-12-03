@@ -51,3 +51,10 @@ class LoginMethod(StrEnum):
 
     GOOGLE = "google"
     PASSWORD = "password"  # noqa: S105
+
+
+class InviteStatus(StrEnum):
+    ACTIVE = "active"
+    USED = "used"
+    REVOKED = "revoked"
+    EXPIRED = "expired"

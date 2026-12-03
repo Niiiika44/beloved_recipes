@@ -15,10 +15,12 @@ from app.core.exceptions import (
     FieldError,
     InvalidInputError,
     NotAuthenticatedError,
+    NotFoundError,
     PermissionDeniedError,
+    QuotaExceededError,
 )
 from app.modules.identity.domain.emails import email_fingerprint
-from app.modules.identity.domain.enums import LoginMethod, TokenPurpose
+from app.modules.identity.domain.enums import InviteStatus, LoginMethod, TokenPurpose
 from app.modules.identity.domain.exceptions import (
     AlreadyInWorkspaceError,
     EmailConflictError,
@@ -28,6 +30,8 @@ from app.modules.identity.domain.exceptions import (
     InvalidNicknameError,
     InvalidTokenError,
     InvalidWorkspaceNameError,
+    InviteNotFoundError,
+    InviteUsedError,
     NicknameProblem,
     NicknameRequiredError,
     NicknameTakenError,
@@ -35,7 +39,15 @@ from app.modules.identity.domain.exceptions import (
     PasswordProblem,
     WeakPasswordError,
 )
+from app.modules.identity.domain.invites import (
+    ACTIVE_INVITES_PER_WORKSPACE,
+    INVITE_TTL,
+    invite_status,
+    invite_token_hash,
+    new_invite_token,
+)
 from app.modules.identity.domain.limits import (
+    INVITE_CREATE_LIMIT,
     NICKNAME_CHANGE_LIMIT,
     NICKNAME_CHECK_LIMIT,
     REGISTRATION_EMAIL_LIMIT,
@@ -580,6 +592,9 @@ def test_every_reason_has_a_message(messages: Mapping[str, str], problems: objec
         (EmailConflictError(), ConflictError, "email_conflict", 409),
         (InvalidWorkspaceNameError("too_long"), FieldError, "workspace_name_invalid", 422),
         (AlreadyInWorkspaceError(), ConflictError, "already_in_workspace", 409),
+        (InviteNotFoundError(), NotFoundError, "invite_not_found", 404),
+        (InviteUsedError(), ConflictError, "invite_used", 409),
+        (QuotaExceededError("invites", 10), ConflictError, "quota_exceeded", 409),
     ],
 )
 def test_identity_error_has_category_code_and_status(
@@ -605,3 +620,116 @@ def test_token_purposes() -> None:
 
 def test_login_methods() -> None:
     assert [method.value for method in LoginMethod] == ["google", "password"]
+
+
+INVITE_EXPIRES_AT = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+USED_AT = datetime(2026, 12, 2, 9, 0, tzinfo=UTC)
+REVOKED_AT = datetime(2026, 12, 3, 9, 0, tzinfo=UTC)
+
+
+def test_invite_statuses() -> None:
+    assert [status.value for status in InviteStatus] == ["active", "used", "revoked", "expired"]
+
+
+@pytest.mark.parametrize(
+    ("used_at", "revoked_at", "now", "expected"),
+    [
+        (None, None, INVITE_EXPIRES_AT - timedelta(microseconds=1), InviteStatus.ACTIVE),
+        (USED_AT, None, INVITE_EXPIRES_AT - timedelta(days=1), InviteStatus.USED),
+        (None, REVOKED_AT, INVITE_EXPIRES_AT - timedelta(days=1), InviteStatus.REVOKED),
+        (None, None, INVITE_EXPIRES_AT, InviteStatus.EXPIRED),
+        (None, None, INVITE_EXPIRES_AT + timedelta(days=1), InviteStatus.EXPIRED),
+    ],
+    ids=["active", "used", "revoked", "expires_now", "expired_long_ago"],
+)
+def test_invite_status_follows_the_record(
+    used_at: datetime | None, revoked_at: datetime | None, now: datetime, expected: InviteStatus
+) -> None:
+    status = invite_status(
+        used_at=used_at, revoked_at=revoked_at, expires_at=INVITE_EXPIRES_AT, now=now
+    )
+
+    assert status == expected
+
+
+def test_revocation_outranks_use_and_expiry() -> None:
+    status = invite_status(
+        used_at=USED_AT,
+        revoked_at=REVOKED_AT,
+        expires_at=INVITE_EXPIRES_AT,
+        now=INVITE_EXPIRES_AT + timedelta(days=1),
+    )
+
+    assert status == InviteStatus.REVOKED
+
+
+def test_use_outranks_expiry() -> None:
+    status = invite_status(
+        used_at=USED_AT,
+        revoked_at=None,
+        expires_at=INVITE_EXPIRES_AT,
+        now=INVITE_EXPIRES_AT + timedelta(days=1),
+    )
+
+    assert status == InviteStatus.USED
+
+
+def test_invite_status_compares_moments_across_time_zones() -> None:
+    moscow = timezone(timedelta(hours=3))
+    just_before = (INVITE_EXPIRES_AT - timedelta(seconds=1)).astimezone(moscow)
+
+    status = invite_status(
+        used_at=None, revoked_at=None, expires_at=INVITE_EXPIRES_AT, now=just_before
+    )
+
+    assert status == InviteStatus.ACTIVE
+
+
+def test_invite_status_arguments_are_keyword_only() -> None:
+    call: Any = invite_status
+
+    with pytest.raises(TypeError):
+        call(None, None, INVITE_EXPIRES_AT, INVITE_EXPIRES_AT)
+
+
+def test_invite_token_carries_256_random_bits_in_url_safe_form() -> None:
+    tokens = {new_invite_token() for _ in range(50)}
+
+    assert len(tokens) == 50
+    for token in tokens:
+        assert len(token) == 43
+        assert set(token) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+
+
+def test_invite_token_hash_is_sha256_digest() -> None:
+    token = new_invite_token()
+
+    digest = invite_token_hash(token)
+
+    assert digest == hashlib.sha256(token.encode()).digest()
+    assert len(digest) == 32
+    assert invite_token_hash(token) == digest
+
+
+def test_different_tokens_have_different_hashes() -> None:
+    assert invite_token_hash(new_invite_token()) != invite_token_hash(new_invite_token())
+
+
+def test_invite_lives_seven_days() -> None:
+    assert timedelta(days=7) == INVITE_TTL
+
+
+def test_workspace_keeps_at_most_ten_active_invites() -> None:
+    assert ACTIVE_INVITES_PER_WORKSPACE == 10
+
+
+def test_invite_create_limit_is_twenty_per_day() -> None:
+    assert RateLimit(limit=20, window=timedelta(days=1)) == INVITE_CREATE_LIMIT
+
+
+def test_quota_error_names_the_quota_and_its_limit() -> None:
+    error = QuotaExceededError("members", 10)
+
+    assert error.quota == "members"
+    assert error.limit == 10
+    assert error.message == "Quota members of 10 is exhausted"

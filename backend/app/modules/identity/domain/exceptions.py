@@ -141,3 +141,17 @@ class WorkspaceNotFoundError(NotFoundError):
 
     def __init__(self) -> None:
         super().__init__("Workspace is not found")
+
+
+class InviteNotFoundError(NotFoundError):
+    code = "invite_not_found"
+
+    def __init__(self) -> None:
+        super().__init__("Invite is not found")
+
+
+class InviteUsedError(ConflictError):
+    code = "invite_used"
+
+    def __init__(self) -> None:
+        super().__init__("Invite has already been used")

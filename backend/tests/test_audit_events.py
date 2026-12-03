@@ -45,3 +45,41 @@ def test_workspace_updated_names_the_fields_but_not_their_values() -> None:
             "log_level": "info",
         }
     ]
+
+
+def test_invite_created_names_the_workspace_the_user_and_the_invite() -> None:
+    workspace_id = uuid.uuid7()
+    user_id = uuid.uuid7()
+    invite_id = uuid.uuid7()
+
+    with structlog.testing.capture_logs() as records:
+        StructlogAuditEvents().invite_created(workspace_id, user_id, invite_id)
+
+    assert records == [
+        {
+            "event": "audit.invite_created",
+            "workspace_id": str(workspace_id),
+            "user_id": str(user_id),
+            "invite_id": str(invite_id),
+            "log_level": "info",
+        }
+    ]
+
+
+def test_invite_revoked_names_the_workspace_the_user_and_the_invite() -> None:
+    workspace_id = uuid.uuid7()
+    user_id = uuid.uuid7()
+    invite_id = uuid.uuid7()
+
+    with structlog.testing.capture_logs() as records:
+        StructlogAuditEvents().invite_revoked(workspace_id, user_id, invite_id)
+
+    assert records == [
+        {
+            "event": "audit.invite_revoked",
+            "workspace_id": str(workspace_id),
+            "user_id": str(user_id),
+            "invite_id": str(invite_id),
+            "log_level": "info",
+        }
+    ]

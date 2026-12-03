@@ -39,6 +39,7 @@ REVISION_BEFORE_EMAIL_JOBS = "0004"
 REVISION_BEFORE_CREDENTIALS_VERSION = "0005"
 REVISION_BEFORE_GOOGLE_LINKED = "0006"
 REVISION_BEFORE_OWNER_ROLE = "0007"
+REVISION_BEFORE_INVITE_EMAIL_DROP = "0008"
 PASSWORD_HASH = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo"
 
 
@@ -1266,3 +1267,116 @@ async def test_downgrade_refuses_workspace_without_owner() -> None:
     assert version == ScriptDirectory.from_config(_config()).get_current_head()
     assert "owner_id" not in columns
     assert "memberships_workspace_id_owner_key" in indexes
+
+
+async def _invites_columns(connection: AsyncConnection) -> dict[str, tuple[str, str]]:
+    rows = await connection.execute(
+        text(
+            "SELECT column_name, data_type, is_nullable FROM information_schema.columns"
+            " WHERE table_name = 'invites'"
+        )
+    )
+    return {row.column_name: (row.data_type, row.is_nullable) for row in rows}
+
+
+INSERT_INVITE = (
+    "INSERT INTO invites (id, workspace_id, token_hash, expires_at)"
+    " VALUES (:id, :workspace, :hash, :expires)"
+)
+INSERT_INVITE_WITH_EMAIL = (
+    "INSERT INTO invites (id, workspace_id, token_hash, expires_at, email)"
+    " VALUES (:id, :workspace, :hash, :expires, :email)"
+)
+
+
+async def _new_invite(
+    connection: AsyncConnection, workspace_id: uuid.UUID, **email: str | None
+) -> uuid.UUID:
+    identifier = uuid.uuid7()
+    await connection.execute(
+        text(INSERT_INVITE_WITH_EMAIL if email else INSERT_INVITE),
+        {
+            "id": identifier,
+            "workspace": workspace_id,
+            "hash": identifier.bytes * 2,
+            "expires": datetime.now(UTC) + timedelta(days=7),
+            **email,
+        },
+    )
+    return identifier
+
+
+async def test_invite_is_no_longer_addressed_to_an_email() -> None:
+    async with get_engine().connect() as connection:
+        columns = await _invites_columns(connection)
+
+    assert set(columns) == {
+        "id",
+        "workspace_id",
+        "token_hash",
+        "created_by",
+        "expires_at",
+        "used_at",
+        "used_by",
+        "revoked_at",
+        "created_at",
+        "updated_at",
+    }
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_upgrade_drops_the_email_and_keeps_invites() -> None:
+    await _migrate(command.downgrade, REVISION_BEFORE_INVITE_EMAIL_DROP)
+    async with get_engine().begin() as connection:
+        workspace_id = await _new_workspace(connection)
+        invite_id = await _new_invite(connection, workspace_id, email=None)
+
+    await _migrate(command.upgrade, "head")
+
+    async with get_engine().connect() as connection:
+        columns = await _invites_columns(connection)
+        kept = await connection.scalar(
+            text("SELECT workspace_id FROM invites WHERE id = :id"), {"id": invite_id}
+        )
+    assert "email" not in columns
+    assert kept == workspace_id
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_upgrade_refuses_while_invites_have_emails() -> None:
+    await _migrate(command.downgrade, REVISION_BEFORE_INVITE_EMAIL_DROP)
+    async with get_engine().begin() as connection:
+        workspace_id = await _new_workspace(connection)
+        addressed = await _new_invite(connection, workspace_id, email="guest@example.com")
+        await _new_invite(connection, workspace_id, email=None)
+
+    with pytest.raises(RuntimeError, match="1 invites have emails"):
+        await _migrate(command.upgrade, "head")
+
+    get_engine.cache_clear()
+    get_session_factory.cache_clear()
+    async with get_engine().connect() as connection:
+        version = await connection.scalar(text("SELECT version_num FROM alembic_version"))
+        columns = await _invites_columns(connection)
+        email = await connection.scalar(
+            text("SELECT email FROM invites WHERE id = :id"), {"id": addressed}
+        )
+    assert version == REVISION_BEFORE_INVITE_EMAIL_DROP
+    assert "email" in columns
+    assert email == "guest@example.com"
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_downgrade_restores_an_optional_email_and_keeps_invites() -> None:
+    async with get_engine().begin() as connection:
+        invite_id = await _new_invite(connection, await _new_workspace(connection))
+
+    await _migrate(command.downgrade, REVISION_BEFORE_INVITE_EMAIL_DROP)
+
+    async with get_engine().connect() as connection:
+        columns = await _invites_columns(connection)
+        email = await connection.execute(
+            text("SELECT email FROM invites WHERE id = :id"), {"id": invite_id}
+        )
+    assert columns["email"] == ("character varying", "YES")
+    assert email.scalar_one() is None

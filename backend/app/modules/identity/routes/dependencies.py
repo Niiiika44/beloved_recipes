@@ -129,6 +129,10 @@ def get_audit_events() -> AuditEvents:
     return StructlogAuditEvents()
 
 
+def get_public_base_url(settings: Annotated[Settings, Depends(get_settings)]) -> str:
+    return settings.app.public_base_url
+
+
 def get_secret(settings: Annotated[Settings, Depends(get_settings)]) -> bytes:
     return settings.security.secret_key.get_secret_value().encode()
 

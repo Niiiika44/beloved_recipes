@@ -1,6 +1,6 @@
 import uuid
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from types import TracebackType
 from typing import Self
@@ -16,6 +16,9 @@ from app.modules.identity.domain.enums import (
 from app.modules.identity.domain.limits import RateLimit
 from app.modules.identity.service.dto import (
     EmailJobDTO,
+    InviteAuthorDTO,
+    InviteDTO,
+    InviteRecordDTO,
     MembershipDTO,
     OidcIdentityDTO,
     OneTimeTokenDTO,
@@ -29,6 +32,7 @@ from app.modules.identity.service.dto import (
     WorkspaceMemberDTO,
 )
 from app.modules.identity.service.ports.email_job_repository import EmailJobRepository
+from app.modules.identity.service.ports.invite_repository import InviteRepository
 from app.modules.identity.service.ports.membership_repository import MembershipRepository
 from app.modules.identity.service.ports.nickname_repository import NicknameRepository
 from app.modules.identity.service.ports.password_repository import PasswordRepository
@@ -37,6 +41,8 @@ from app.modules.identity.service.ports.workspace_repository import WorkspaceRep
 
 VERIFIED_AT = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 WORKSPACE_CREATED_AT = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
+INVITE_CREATED_AT = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+INVITE_REVOKED_AT = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 
 
 def make_user(name: str = "Cook", nickname: str | None = None) -> UserDTO:
@@ -282,6 +288,85 @@ class FakeMemberships:
         self._uow.member_limits.append(limit)
         return self._uow.member_rows.get(workspace_id, [])[:limit]
 
+    async def count(self, workspace_id: uuid.UUID) -> int:
+        self._uow.record("count_members")
+        return sum(
+            membership.workspace_id == workspace_id
+            for membership in self._uow.membership_records.values()
+        )
+
+
+@dataclass
+class StoredInvite:
+    workspace_id: uuid.UUID
+    invite: InviteDTO
+    token_hash: bytes = b""
+    used_at: datetime | None = None
+    revoked_at: datetime | None = None
+
+    def is_active(self, now: datetime) -> bool:
+        return self.used_at is None and self.revoked_at is None and self.invite.expires_at > now
+
+
+class FakeInvites:
+    def __init__(self, uow: FakeUnitOfWork) -> None:
+        self._uow = uow
+
+    async def create(
+        self, workspace_id: uuid.UUID, created_by: uuid.UUID, token_hash: bytes, ttl: timedelta
+    ) -> InviteDTO:
+        self._uow.record("create_invite")
+        author = self._uow.stored.get(created_by)
+        invite = InviteDTO(
+            id=uuid.uuid7(),
+            created_by=None
+            if author is None
+            else InviteAuthorDTO(nickname=author.nickname, display_name=author.display_name),
+            created_at=INVITE_CREATED_AT,
+            expires_at=INVITE_CREATED_AT + ttl,
+        )
+        self._uow.invite_records[invite.id] = StoredInvite(
+            workspace_id=workspace_id, invite=invite, token_hash=token_hash
+        )
+        return invite
+
+    async def count_active(self, workspace_id: uuid.UUID, now: datetime) -> int:
+        self._uow.record("count_active_invites")
+        return sum(
+            stored.workspace_id == workspace_id and stored.is_active(now)
+            for stored in self._uow.invite_records.values()
+        )
+
+    async def list_active(
+        self, workspace_id: uuid.UUID, now: datetime, limit: int
+    ) -> list[InviteDTO]:
+        self._uow.record("list_active_invites")
+        self._uow.invite_limits.append(limit)
+        active = [
+            stored.invite
+            for stored in reversed(self._uow.invite_records.values())
+            if stored.workspace_id == workspace_id and stored.is_active(now)
+        ]
+        return active[:limit]
+
+    async def get_record_for_update(
+        self, workspace_id: uuid.UUID, invite_id: uuid.UUID
+    ) -> InviteRecordDTO | None:
+        self._uow.record("lock_invite")
+        stored = self._uow.invite_records.get(invite_id)
+        if stored is None or stored.workspace_id != workspace_id:
+            return None
+        return InviteRecordDTO(
+            id=invite_id,
+            used_at=stored.used_at,
+            revoked_at=stored.revoked_at,
+            expires_at=stored.invite.expires_at,
+        )
+
+    async def mark_revoked(self, invite_id: uuid.UUID) -> None:
+        self._uow.record("revoke_invite")
+        self._uow.invite_records[invite_id].revoked_at = INVITE_REVOKED_AT
+
 
 class FakeUnitOfWork:
     users: UserRepository
@@ -290,6 +375,7 @@ class FakeUnitOfWork:
     email_jobs: EmailJobRepository
     workspaces: WorkspaceRepository
     memberships: MembershipRepository
+    invites: InviteRepository
 
     def __init__(
         self,
@@ -304,6 +390,8 @@ class FakeUnitOfWork:
         self.member_rows: dict[uuid.UUID, list[WorkspaceMemberDTO]] = {}
         self.member_limits: list[int] = []
         self.workspace_updates: list[tuple[uuid.UUID, str | None, WorkspaceTheme | None]] = []
+        self.invite_records: dict[uuid.UUID, StoredInvite] = {}
+        self.invite_limits: list[int] = []
         self.releases = dict(releases or {})
         self.active = False
         self.commits = 0
@@ -325,6 +413,7 @@ class FakeUnitOfWork:
         self.email_jobs = FakeEmailJobs(self)
         self.workspaces = FakeWorkspaces(self)
         self.memberships = FakeMemberships(self)
+        self.invites = FakeInvites(self)
 
     def find_email(self, email: str) -> UserDTO | None:
         found = [user for user in self.stored.values() if user.email.lower() == email.lower()]
@@ -495,6 +584,20 @@ class FakeAudit:
         )
         if self.uow is not None:
             self.uow.calls.append("workspace_updated")
+
+    def invite_created(
+        self, workspace_id: uuid.UUID, user_id: uuid.UUID, invite_id: uuid.UUID
+    ) -> None:
+        self.recorded.append(("invite_created", str(workspace_id), str(user_id), str(invite_id)))
+        if self.uow is not None:
+            self.uow.calls.append("invite_created")
+
+    def invite_revoked(
+        self, workspace_id: uuid.UUID, user_id: uuid.UUID, invite_id: uuid.UUID
+    ) -> None:
+        self.recorded.append(("invite_revoked", str(workspace_id), str(user_id), str(invite_id)))
+        if self.uow is not None:
+            self.uow.calls.append("invite_revoked")
 
 
 class FakeSessions:

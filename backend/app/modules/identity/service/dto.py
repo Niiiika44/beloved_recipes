@@ -200,3 +200,31 @@ class GoogleLoginResultDTO:
 class WorkspaceChangesDTO:
     name: str | None = None
     theme: WorkspaceTheme | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class InviteAuthorDTO:
+    nickname: str | None
+    display_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class InviteDTO:
+    id: UUID
+    created_by: InviteAuthorDTO | None
+    created_at: datetime
+    expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class CreatedInviteDTO:
+    invite: InviteDTO
+    url: str = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class InviteRecordDTO:
+    id: UUID
+    used_at: datetime | None
+    revoked_at: datetime | None
+    expires_at: datetime

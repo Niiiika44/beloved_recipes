@@ -20,6 +20,7 @@ from app.core.exceptions import (
     NotAuthenticatedError,
     NotFoundError,
     PermissionDeniedError,
+    QuotaExceededError,
     RateLimitedError,
 )
 
@@ -88,6 +89,12 @@ def errors_for(error: AppError) -> list[dict[str, Any]] | None:
     return None
 
 
+def extensions_for(error: AppError) -> Mapping[str, Any]:
+    if isinstance(error, QuotaExceededError):
+        return {"quota": error.quota, "limit": error.limit}
+    return {}
+
+
 def problem_response(
     request: Request,
     *,
@@ -97,6 +104,7 @@ def problem_response(
     problem_type_uri: str = BLANK_TYPE,
     errors: list[dict[str, Any]] | None = None,
     headers: Mapping[str, str] | None = None,
+    extensions: Mapping[str, Any] | None = None,
 ) -> JSONResponse:
     request_id = get_request_id()
     all_headers = {**(headers or {}), "X-Request-ID": request_id}
@@ -108,6 +116,7 @@ def problem_response(
         instance=request.url.path,
         request_id=request_id,
         errors=errors,
+        **(extensions or {}),
     )
     return JSONResponse(
         problem.model_dump(mode="json", exclude_none=True),
@@ -139,6 +148,7 @@ async def handle_app_error(request: Request, exc: Exception) -> Response:
         problem_type_uri=problem_type(exc.code),
         headers=headers,
         errors=errors,
+        extensions=extensions_for(exc),
     )
 
 

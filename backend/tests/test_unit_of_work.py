@@ -1,5 +1,6 @@
 import uuid
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -9,7 +10,7 @@ from sqlalchemy.pool import QueuePool
 
 from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.modules.identity.domain.enums import WorkspaceRole, WorkspaceTheme
-from app.modules.identity.infrastructure.models import Membership, User, Workspace
+from app.modules.identity.infrastructure.models import Invite, Membership, User, Workspace
 from app.modules.identity.infrastructure.uow import SqlAlchemyUnitOfWork
 from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 
@@ -230,3 +231,19 @@ async def test_committed_workspace_and_membership_are_stored(
     assert found is not None
     assert found.workspace_id == workspace.id
     assert found.role == WorkspaceRole.OWNER
+
+
+async def test_invite_is_written_in_the_transaction_of_the_workspace_lock(
+    factory: async_sessionmaker[AsyncSession], user_id: uuid.UUID
+) -> None:
+    async with SqlAlchemyUnitOfWork(factory) as uow:
+        workspace = await uow.workspaces.create("Дом", WorkspaceTheme.LIGHT)
+        await uow.memberships.add(workspace.id, user_id, WorkspaceRole.OWNER)
+        locked = await uow.workspaces.lock(workspace.id)
+        invite = await uow.invites.create(workspace.id, user_id, b"\x01" * 32, timedelta(days=7))
+        active = await uow.invites.count_active(workspace.id, invite.created_at)
+        members = await uow.memberships.count(workspace.id)
+
+    assert locked is True
+    assert (active, members) == (1, 1)
+    assert await _count(factory, Invite) == 0

@@ -291,6 +291,9 @@ class MeetingMemberships:
     async def list_members(self, workspace_id: uuid.UUID, limit: int) -> list[WorkspaceMemberDTO]:
         return await self._inner.list_members(workspace_id, limit)
 
+    async def count(self, workspace_id: uuid.UUID) -> int:
+        return await self._inner.count(workspace_id)
+
 
 class MeetingUnitOfWork(SqlAlchemyUnitOfWork):
     def __init__(

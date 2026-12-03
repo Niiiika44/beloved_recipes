@@ -20,3 +20,19 @@ class StructlogAuditEvents:
             user_id=str(user_id),
             fields_updated=fields,
         )
+
+    def invite_created(self, workspace_id: UUID, user_id: UUID, invite_id: UUID) -> None:
+        self._logger.info(
+            "audit.invite_created",
+            workspace_id=str(workspace_id),
+            user_id=str(user_id),
+            invite_id=str(invite_id),
+        )
+
+    def invite_revoked(self, workspace_id: UUID, user_id: UUID, invite_id: UUID) -> None:
+        self._logger.info(
+            "audit.invite_revoked",
+            workspace_id=str(workspace_id),
+            user_id=str(user_id),
+            invite_id=str(invite_id),
+        )

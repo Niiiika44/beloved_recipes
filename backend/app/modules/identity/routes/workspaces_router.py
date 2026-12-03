@@ -1,15 +1,25 @@
+from datetime import UTC, datetime
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Body, Depends, Response, status
 
 from app.api.paths import API_V1_PREFIX, WORKSPACES_PATH
 from app.modules.identity.routes.dependencies import (
     get_audit_events,
+    get_public_base_url,
     get_rate_limiter,
     get_security_events,
     get_uow,
     require_nickname,
     require_workspace_member,
+)
+from app.modules.identity.routes.schemas.invites import (
+    CreatedInviteResponse,
+    CreateInviteRequest,
+    InviteAuthorResponse,
+    InviteResponse,
+    InvitesResponse,
 )
 from app.modules.identity.routes.schemas.workspaces import (
     CreateWorkspaceRequest,
@@ -19,12 +29,14 @@ from app.modules.identity.routes.schemas.workspaces import (
     WorkspaceMembersResponse,
 )
 from app.modules.identity.service.dto import (
+    InviteDTO,
     MyWorkspaceDTO,
     NewWorkspaceDTO,
     UserDTO,
     WorkspaceAccessDTO,
     WorkspaceChangesDTO,
 )
+from app.modules.identity.service.invites import create_invite, list_invites, revoke_invite
 from app.modules.identity.service.ports.audit_events import AuditEvents
 from app.modules.identity.service.ports.rate_limiter import RateLimiter
 from app.modules.identity.service.ports.security_events import SecurityEvents
@@ -44,6 +56,17 @@ router = APIRouter(
         403: {"description": "Nickname is not set yet"},
     },
 )
+
+
+def _invite(invite: InviteDTO) -> InviteResponse:
+    author = None
+    if invite.created_by is not None:
+        author = InviteAuthorResponse(
+            nickname=invite.created_by.nickname, display_name=invite.created_by.display_name
+        )
+    return InviteResponse(
+        id=invite.id, created_by=author, created_at=invite.created_at, expires_at=invite.expires_at
+    )
 
 
 def _detail(my_workspace: MyWorkspaceDTO) -> WorkspaceDetailResponse:
@@ -163,4 +186,90 @@ async def get_workspace_members(
             )
             for member in members
         ]
+    )
+
+
+@router.post(
+    "/{workspace_id}/invites",
+    status_code=status.HTTP_201_CREATED,
+    response_model=CreatedInviteResponse,
+    summary="Create a one-time invite link to the workspace",
+    responses={
+        201: {"description": "Invite is created; the link is shown only in this response"},
+        404: {"description": "No such workspace, or the user is not its member"},
+        409: {"description": "Quota of members or active invites is exhausted (quota-exceeded)"},
+        422: {"description": "Invalid workspace id or request body"},
+        429: {"description": "Too many invites created in this workspace today; see Retry-After"},
+        503: {"description": "Session store or rate limiter is unavailable"},
+    },
+)
+async def post_invite(
+    response: Response,
+    access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
+    uow: Annotated[UnitOfWork, Depends(get_uow)],
+    rate_limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
+    events: Annotated[SecurityEvents, Depends(get_security_events)],
+    audit: Annotated[AuditEvents, Depends(get_audit_events)],
+    public_base_url: Annotated[str, Depends(get_public_base_url)],
+    body: Annotated[CreateInviteRequest | None, Body()] = None,
+) -> CreatedInviteResponse:
+    created = await create_invite(
+        access=access,
+        uow=uow,
+        limiter=rate_limiter,
+        events=events,
+        audit=audit,
+        public_base_url=public_base_url,
+        now=datetime.now(UTC),
+    )
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Location"] = (
+        f"{API_V1_PREFIX}{WORKSPACES_PATH}/{access.workspace_id}/invites/{created.invite.id}"
+    )
+    return CreatedInviteResponse(**_invite(created.invite).model_dump(), url=created.url)
+
+
+@router.get(
+    "/{workspace_id}/invites",
+    response_model=InvitesResponse,
+    summary="List active invites of a workspace the current user belongs to",
+    responses={
+        404: {"description": "No such workspace, or the user is not its member"},
+        422: {"description": "Workspace id is not a UUID"},
+        503: {"description": "Session store is unavailable"},
+    },
+)
+async def get_invites(
+    response: Response,
+    access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
+    uow: Annotated[UnitOfWork, Depends(get_uow)],
+) -> InvitesResponse:
+    invites = await list_invites(access=access, uow=uow, now=datetime.now(UTC))
+    response.headers["Cache-Control"] = "no-store"
+    return InvitesResponse(items=[_invite(invite) for invite in invites])
+
+
+@router.delete(
+    "/{workspace_id}/invites/{invite_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Revoke an invite so its link stops working",
+    responses={
+        204: {"description": "Invite is revoked, or was already revoked"},
+        404: {"description": "No such workspace or invite, or the user is not a member"},
+        409: {"description": "Invite has already been used (invite-used)"},
+        422: {"description": "Workspace id or invite id is not a UUID"},
+        503: {"description": "Session store is unavailable"},
+    },
+)
+async def delete_invite(
+    invite_id: UUID,
+    response: Response,
+    access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
+    uow: Annotated[UnitOfWork, Depends(get_uow)],
+    audit: Annotated[AuditEvents, Depends(get_audit_events)],
+) -> None:
+    response.headers["Cache-Control"] = "no-store"
+    await revoke_invite(
+        access=access, invite_id=invite_id, uow=uow, audit=audit, now=datetime.now(UTC)
     )

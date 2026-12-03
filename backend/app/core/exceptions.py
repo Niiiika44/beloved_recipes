@@ -23,6 +23,15 @@ class ConflictError(AppError):
     pass
 
 
+class QuotaExceededError(ConflictError):
+    code = "quota_exceeded"
+
+    def __init__(self, quota: str, limit: int):
+        super().__init__(f"Quota {quota} of {limit} is exhausted")
+        self.quota = quota
+        self.limit = limit
+
+
 class InvalidInputError(AppError):
     pass
 
