@@ -32,7 +32,7 @@ async def factory(
     yield async_sessionmaker(get_engine(), expire_on_commit=False)
 
     async with get_engine().begin() as connection:
-        await connection.execute(text("TRUNCATE users CASCADE"))
+        await connection.execute(text("TRUNCATE users, workspaces CASCADE"))
     await dispose_engine()
 
 
@@ -198,4 +198,42 @@ async def test_worker_cleans_expired_rows_on_start(
 
     assert "mailer.cleanup_done" in output
     assert await _jobs(factory) == 1
+    assert code == 0
+
+
+async def _invite(factory: async_sessionmaker[AsyncSession], revoked_days_ago: int) -> None:
+    async with factory() as session:
+        workspace_id = await session.scalar(
+            text("INSERT INTO workspaces (id, name) VALUES (gen_random_uuid(), 'Дом') RETURNING id")
+        )
+        await session.execute(
+            text(
+                "INSERT INTO invites (id, workspace_id, token_hash, expires_at, revoked_at)"
+                " VALUES (gen_random_uuid(), :ws, :hash, now() + interval '7 days',"
+                " now() - make_interval(days => :days))"
+            ),
+            {"ws": workspace_id, "hash": os.urandom(32), "days": revoked_days_ago},
+        )
+        await session.commit()
+
+
+async def _invites(factory: async_sessionmaker[AsyncSession]) -> int:
+    async with factory() as session:
+        found = await session.scalar(text("SELECT count(*) FROM invites"))
+    return int(found or 0)
+
+
+async def test_worker_removes_old_invites_on_start(
+    factory: async_sessionmaker[AsyncSession], smtp: tuple[StubSmtp, int]
+) -> None:
+    _, port = smtp
+    await _invite(factory, revoked_days_ago=31)
+    await _invite(factory, revoked_days_ago=5)
+    process = await _spawn(port)
+    await asyncio.sleep(2)
+
+    code, output = await _finish(process, signal.SIGTERM)
+
+    assert "mailer.cleanup_done" in output
+    assert await _invites(factory) == 1
     assert code == 0

@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Row, Select, func, insert, select, update
+from sqlalchemy import ColumnElement, Row, Select, delete, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.identity.infrastructure.models import Invite, Membership, User, Workspace
@@ -162,5 +162,15 @@ class SqlInviteRepository:
             update(Invite)
             .where(Invite.id == invite_id)
             .values(used_at=func.now(), updated_at=func.now(), used_by=user_id)
+        )
+        await self._session.execute(query)
+
+    async def purge(self, older_than: timedelta) -> None:
+        query = delete(Invite).where(
+            or_(
+                Invite.used_at < func.now() - older_than,
+                Invite.revoked_at < func.now() - older_than,
+                Invite.expires_at < func.now() - older_than,
+            )
         )
         await self._session.execute(query)

@@ -43,6 +43,7 @@ from app.modules.identity.domain.exceptions import (
 )
 from app.modules.identity.domain.invites import (
     ACTIVE_INVITES_PER_WORKSPACE,
+    INVITE_RETENTION,
     INVITE_TTL,
     invite_status,
     invite_token_hash,
@@ -771,3 +772,7 @@ def test_url_safe_tokens_of_43_characters_are_well_formed(token: str) -> None:
 
 def test_invite_redeem_limit_is_ten_per_minute_per_ip() -> None:
     assert RateLimit(limit=10, window=timedelta(minutes=1)) == INVITE_REDEEM_IP_LIMIT
+
+
+def test_finished_invites_are_kept_for_thirty_days() -> None:
+    assert timedelta(days=30) == INVITE_RETENTION

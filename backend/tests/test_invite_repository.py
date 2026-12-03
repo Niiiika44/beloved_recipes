@@ -454,6 +454,9 @@ class MeetingInvites:
     async def mark_used(self, invite_id: uuid.UUID, user_id: uuid.UUID) -> None:
         await self._inner.mark_used(invite_id, user_id)
 
+    async def purge(self, older_than: timedelta) -> None:
+        await self._inner.purge(older_than)
+
 
 class MeetingUnitOfWork(SqlAlchemyUnitOfWork):
     def __init__(
@@ -887,3 +890,87 @@ async def test_accept_waiting_behind_a_revocation_does_not_deadlock(
 
     assert record is not None
     assert isinstance(outcome, InviteRevokedError)
+
+
+async def _remaining(session: AsyncSession) -> set[uuid.UUID]:
+    rows = await session.execute(select(Invite.id))
+    return set(rows.scalars())
+
+
+async def test_purge_removes_invites_finished_more_than_the_given_time_ago(
+    session: AsyncSession,
+) -> None:
+    author = await _user(session)
+    guest = await _user(session)
+    first = await _workspace(session, author)
+    second = await _workspace(session, await _user(session))
+    now = await _now(session)
+    month_ago = now - timedelta(days=31)
+    yesterday = now - timedelta(days=1)
+    old = [
+        await _invite(session, first, author, used_at=month_ago, used_by=guest.id),
+        await _invite(session, first, author, revoked_at=month_ago),
+        await _invite(session, first, author, expires_at=month_ago),
+        await _invite(session, second, expires_at=month_ago),
+    ]
+    kept = [
+        await _invite(session, first, author),
+        await _invite(session, first, author, used_at=yesterday, used_by=guest.id),
+        await _invite(session, first, author, revoked_at=yesterday),
+        await _invite(session, first, author, expires_at=yesterday),
+        await _invite(session, second, created_at=month_ago, expires_at=now + WEEK),
+    ]
+
+    await SqlInviteRepository(session).purge(timedelta(days=30))
+
+    remaining = await _remaining(session)
+    assert remaining == {invite.id for invite in kept}
+    assert not remaining & {invite.id for invite in old}
+
+
+@pytest.mark.parametrize("column", ["used_at", "revoked_at", "expires_at"])
+async def test_purge_keeps_an_invite_finished_exactly_at_the_border(
+    session: AsyncSession, column: str
+) -> None:
+    author = await _user(session)
+    workspace = await _workspace(session, author)
+    now = await _now(session)
+    border = now - timedelta(days=30)
+    extra = {"used_by": author.id} if column == "used_at" else {}
+    at_border = await _invite(session, workspace, author, **{column: border}, **extra)
+    past_border = await _invite(
+        session, workspace, author, **{column: border - timedelta(microseconds=1)}, **extra
+    )
+
+    await SqlInviteRepository(session).purge(timedelta(days=30))
+
+    remaining = await _remaining(session)
+    assert at_border.id in remaining
+    assert past_border.id not in remaining
+
+
+@pytest.mark.parametrize("column", ["used_at", "revoked_at", "expires_at"])
+async def test_purge_follows_the_given_retention(session: AsyncSession, column: str) -> None:
+    author = await _user(session)
+    workspace = await _workspace(session, author)
+    now = await _now(session)
+    extra = {"used_by": author.id} if column == "used_at" else {}
+    invite = await _invite(
+        session, workspace, author, **{column: now - timedelta(hours=2)}, **extra
+    )
+
+    await SqlInviteRepository(session).purge(timedelta(hours=1))
+
+    assert invite.id not in await _remaining(session)
+
+
+async def test_purge_leaves_workspaces_and_members_alone(session: AsyncSession) -> None:
+    author = await _user(session)
+    workspace = await _workspace(session, author, await _user(session))
+    now = await _now(session)
+    await _invite(session, workspace, author, revoked_at=now - timedelta(days=60))
+
+    await SqlInviteRepository(session).purge(timedelta(days=30))
+
+    assert await session.scalar(select(func.count()).select_from(Workspace)) == 1
+    assert await SqlMembershipRepository(session).count(workspace.id) == 2

@@ -9,6 +9,7 @@ from app.core.exceptions import DependencyUnavailableError, RateLimitedError
 from app.modules.identity.domain.emails import email_fingerprint
 from app.modules.identity.domain.enums import EmailPurpose, TokenPurpose
 from app.modules.identity.domain.exceptions import InvalidTokenError
+from app.modules.identity.domain.invites import INVITE_RETENTION
 from app.modules.identity.domain.limits import (
     RESEND_CONFIRMATION_EMAIL_LIMIT,
     RESEND_CONFIRMATION_IP_LIMIT,
@@ -186,7 +187,7 @@ async def test_resend_limiter_outage_is_reported() -> None:
     assert caught.value is outage
 
 
-async def test_purge_expired_cleans_both_tables_in_one_transaction() -> None:
+async def test_purge_expired_cleans_three_tables_in_one_transaction() -> None:
     uow = FakeUnitOfWork()
 
     await purge_expired(uow)
@@ -194,5 +195,6 @@ async def test_purge_expired_cleans_both_tables_in_one_transaction() -> None:
     assert uow.purged == [
         ("email_jobs", FAILED_MAIL_RETENTION),
         ("released_nicknames", NICKNAME_QUARANTINE),
+        ("invites", INVITE_RETENTION),
     ]
-    assert uow.calls == ["purge_failed", "purge_released", "commit"]
+    assert uow.calls == ["purge_failed", "purge_released", "purge_invites", "commit"]

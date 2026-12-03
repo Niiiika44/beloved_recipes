@@ -403,6 +403,10 @@ class FakeInvites:
         stored.used_at = INVITE_USED_AT
         stored.used_by = user_id
 
+    async def purge(self, older_than: timedelta) -> None:
+        self._uow.record("purge_invites")
+        self._uow.purged.append(("invites", older_than))
+
 
 class FakeUnitOfWork:
     users: UserRepository

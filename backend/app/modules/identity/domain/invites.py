@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from app.modules.identity.domain.enums import InviteStatus
 
 INVITE_TTL = timedelta(days=7)
+INVITE_RETENTION = timedelta(days=30)
 ACTIVE_INVITES_PER_WORKSPACE = 10
 INVITE_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 
