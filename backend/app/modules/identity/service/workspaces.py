@@ -19,6 +19,7 @@ from app.modules.identity.service.ports.audit_events import AuditEvents
 from app.modules.identity.service.ports.rate_limiter import RateLimiter
 from app.modules.identity.service.ports.security_events import SecurityEvents
 from app.modules.identity.service.ports.unit_of_work import UnitOfWork
+from app.modules.identity.service.workspace_access import existing_workspace, lock_membership
 
 WORKSPACE_CREATE_PREFIX = "workspace_create:"
 
@@ -53,9 +54,7 @@ async def create_workspace(
 
 async def get_workspace(access: WorkspaceAccessDTO, uow: UnitOfWork) -> MyWorkspaceDTO:
     async with uow:
-        workspace = await uow.workspaces.get(access.workspace_id)
-    if workspace is None:
-        raise WorkspaceNotFoundError()
+        workspace = await existing_workspace(access.workspace_id, uow)
     return MyWorkspaceDTO(workspace=workspace, role=access.role)
 
 
@@ -75,14 +74,8 @@ async def update_workspace(
     elif changes.theme is None:
         return await get_workspace(access=access, uow=uow)
     async with uow:
-        if not await uow.workspaces.lock(access.workspace_id):
-            raise WorkspaceNotFoundError()
-        role = await uow.memberships.get_role(access.workspace_id, access.user_id)
-        if role is None:
-            raise WorkspaceNotFoundError()
-        current = await uow.workspaces.get(access.workspace_id)
-        if current is None:
-            raise WorkspaceNotFoundError()
+        role = await lock_membership(access, uow)
+        current = await existing_workspace(access.workspace_id, uow)
         changed: list[str] = []
         if changes.theme is not None and changes.theme != current.theme:
             changed.append("theme")

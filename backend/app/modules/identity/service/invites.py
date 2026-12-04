@@ -11,7 +11,6 @@ from app.modules.identity.domain.exceptions import (
     InviteNotFoundError,
     InviteRevokedError,
     InviteUsedError,
-    WorkspaceNotFoundError,
 )
 from app.modules.identity.domain.invites import (
     ACTIVE_INVITES_PER_WORKSPACE,
@@ -32,12 +31,12 @@ from app.modules.identity.service.dto import (
     MyWorkspaceDTO,
     UserDTO,
     WorkspaceAccessDTO,
-    WorkspaceDTO,
 )
 from app.modules.identity.service.ports.audit_events import AuditEvents
 from app.modules.identity.service.ports.rate_limiter import RateLimiter
 from app.modules.identity.service.ports.security_events import SecurityEvents
 from app.modules.identity.service.ports.unit_of_work import UnitOfWork
+from app.modules.identity.service.workspace_access import existing_workspace, lock_membership
 
 INVITE_CREATE_PREFIX = "invite_create:"
 INVITE_REDEEM_IP_PREFIX = "invite_redeem_ip:"
@@ -49,13 +48,6 @@ UNUSABLE: Mapping[InviteStatus, Callable[[], AppError]] = {
     InviteStatus.REVOKED: InviteRevokedError,
     InviteStatus.EXPIRED: InviteExpiredError,
 }
-
-
-async def _lock_as_member(access: WorkspaceAccessDTO, uow: UnitOfWork) -> None:
-    if not await uow.workspaces.lock(access.workspace_id):
-        raise WorkspaceNotFoundError()
-    if await uow.memberships.get_role(access.workspace_id, access.user_id) is None:
-        raise WorkspaceNotFoundError()
 
 
 async def create_invite(
@@ -76,7 +68,7 @@ async def create_invite(
         events.rate_limited("invite_create", "workspace")
         raise RateLimitedError("Invite creation rate limit exceeded", retry_after)
     async with uow:
-        await _lock_as_member(access, uow)
+        await lock_membership(access, uow)
         if await uow.memberships.count(access.workspace_id) >= members_quota:
             raise QuotaExceededError("members", members_quota)
         if await uow.invites.count_active(access.workspace_id, now) >= active_quota:
@@ -108,7 +100,7 @@ async def revoke_invite(
     now: datetime,
 ) -> None:
     async with uow:
-        await _lock_as_member(access, uow)
+        await lock_membership(access, uow)
         record = await uow.invites.get_record_for_update(access.workspace_id, invite_id)
         if record is None:
             raise InviteNotFoundError()
@@ -164,13 +156,6 @@ def _ensure_usable(
     raise UNUSABLE[status]()
 
 
-async def _workspace(uow: UnitOfWork, workspace_id: UUID) -> WorkspaceDTO:
-    workspace = await uow.workspaces.get(workspace_id)
-    if workspace is None:
-        raise WorkspaceNotFoundError()
-    return workspace
-
-
 async def preview_invite(
     redemption: InviteRedemptionDTO,
     uow: UnitOfWork,
@@ -215,7 +200,7 @@ async def accept_invite(
             if current.workspace_id != record.workspace_id:
                 raise AlreadyInWorkspaceError()
             return MyWorkspaceDTO(
-                workspace=await _workspace(uow, record.workspace_id), role=current.role
+                workspace=await existing_workspace(record.workspace_id, uow), role=current.role
             )
         _ensure_usable(record, now, events, user_id=user.id)
         if await uow.memberships.count(record.workspace_id) >= members_quota:
@@ -223,7 +208,7 @@ async def accept_invite(
         if not await uow.memberships.add(record.workspace_id, user.id, WorkspaceRole.MEMBER):
             raise AlreadyInWorkspaceError()
         await uow.invites.mark_used(record.id, user.id)
-        workspace = await _workspace(uow, record.workspace_id)
+        workspace = await existing_workspace(record.workspace_id, uow)
         await uow.commit()
     audit.member_joined(workspace_id=workspace.id, user_id=user.id, invite_id=record.id)
     return MyWorkspaceDTO(workspace=workspace, role=WorkspaceRole.MEMBER)
