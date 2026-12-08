@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.core.exceptions import QuotaExceededError
-from app.modules.identity.domain.enums import WorkspaceRole, WorkspaceTheme
+from app.modules.identity.domain.enums import WorkspaceRole
 from app.modules.identity.domain.exceptions import InviteNotFoundError, InviteRevokedError
 from app.modules.identity.domain.invites import new_invite_token
 from app.modules.identity.infrastructure.models import Invite, Membership, User, Workspace
@@ -32,14 +32,12 @@ from app.modules.identity.service.dto import (
     MembershipDTO,
     MyWorkspaceDTO,
     WorkspaceAccessDTO,
-    WorkspaceDTO,
     WorkspaceMemberDTO,
 )
 from app.modules.identity.service.invites import accept_invite, create_invite
 from app.modules.identity.service.memberships import leave_workspace
 from app.modules.identity.service.ports.invite_repository import InviteRepository
 from app.modules.identity.service.ports.membership_repository import MembershipRepository
-from app.modules.identity.service.ports.workspace_repository import WorkspaceRepository
 
 WEEK = timedelta(days=7)
 
@@ -663,31 +661,20 @@ async def test_mark_used_stamps_the_user_and_the_database_time(session: AsyncSes
     assert stamped[other.id][:2] == (None, None)
 
 
-class MeetingWorkspaces:
-    def __init__(self, inner: WorkspaceRepository, rendezvous: Rendezvous) -> None:
-        self._inner = inner
+class RecordMeetingInvites(SqlInviteRepository):
+    def __init__(self, session: AsyncSession, rendezvous: Rendezvous) -> None:
+        super().__init__(session)
         self._rendezvous = rendezvous
 
-    async def create(self, name: str, theme: WorkspaceTheme) -> WorkspaceDTO:
-        return await self._inner.create(name, theme)
-
-    async def lock(self, workspace_id: uuid.UUID) -> bool:
+    async def get_record_for_update(
+        self, workspace_id: uuid.UUID, invite_id: uuid.UUID
+    ) -> InviteRecordDTO | None:
+        record = await super().get_record_for_update(workspace_id, invite_id)
         await self._rendezvous.meet()
-        return await self._inner.lock(workspace_id)
-
-    async def get(self, workspace_id: uuid.UUID) -> WorkspaceDTO | None:
-        return await self._inner.get(workspace_id)
-
-    async def update(
-        self, workspace_id: uuid.UUID, name: str | None, theme: WorkspaceTheme | None
-    ) -> WorkspaceDTO | None:
-        return await self._inner.update(workspace_id, name, theme)
-
-    async def delete(self, workspace_id: uuid.UUID) -> None:
-        await self._inner.delete(workspace_id)
+        return record
 
 
-class LockMeetingUnitOfWork(SqlAlchemyUnitOfWork):
+class RecordMeetingUnitOfWork(SqlAlchemyUnitOfWork):
     def __init__(
         self, session_factory: async_sessionmaker[AsyncSession], rendezvous: Rendezvous
     ) -> None:
@@ -696,7 +683,7 @@ class LockMeetingUnitOfWork(SqlAlchemyUnitOfWork):
 
     async def __aenter__(self) -> Self:
         await super().__aenter__()
-        self.workspaces = MeetingWorkspaces(self.workspaces, self._rendezvous)
+        self.invites = RecordMeetingInvites(self._session, self._rendezvous)
         return self
 
 
@@ -718,8 +705,9 @@ class CountMeetingMemberships:
         return await self._inner.list_members(workspace_id, limit)
 
     async def count(self, workspace_id: uuid.UUID) -> int:
+        members = await self._inner.count(workspace_id)
         await self._rendezvous.meet()
-        return await self._inner.count(workspace_id)
+        return members
 
     async def remove(self, workspace_id: uuid.UUID, user_id: uuid.UUID) -> None:
         await self._inner.remove(workspace_id, user_id)
@@ -783,10 +771,16 @@ async def test_two_people_meeting_at_one_link_make_one_member(
 
     outcomes = await asyncio.gather(
         _accept(
-            committing_factory, first, token, LockMeetingUnitOfWork(committing_factory, rendezvous)
+            committing_factory,
+            first,
+            token,
+            RecordMeetingUnitOfWork(committing_factory, rendezvous),
         ),
         _accept(
-            committing_factory, second, token, LockMeetingUnitOfWork(committing_factory, rendezvous)
+            committing_factory,
+            second,
+            token,
+            RecordMeetingUnitOfWork(committing_factory, rendezvous),
         ),
         return_exceptions=True,
     )
