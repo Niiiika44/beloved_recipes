@@ -1380,3 +1380,17 @@ async def test_downgrade_restores_an_optional_email_and_keeps_invites() -> None:
         )
     assert columns["email"] == ("character varying", "YES")
     assert email.scalar_one() is None
+
+
+async def test_every_foreign_key_to_workspaces_cascades() -> None:
+    async with get_engine().connect() as connection:
+        rows = await connection.execute(
+            text(
+                "SELECT conrelid::regclass::text, conname, confdeltype::text FROM pg_constraint"
+                " WHERE contype = 'f' AND confrelid = 'workspaces'::regclass"
+            )
+        )
+        keys = [tuple(row) for row in rows]
+
+    assert {"memberships", "invites"} <= {table for table, _, _ in keys}
+    assert [key for key in keys if key[2] != "c"] == []

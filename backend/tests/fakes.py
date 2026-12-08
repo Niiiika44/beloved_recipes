@@ -259,6 +259,20 @@ class FakeWorkspaces:
         self._uow.workspace_records[workspace_id] = updated
         return updated
 
+    async def delete(self, workspace_id: uuid.UUID) -> None:
+        self._uow.record("delete_workspace")
+        self._uow.workspace_records.pop(workspace_id, None)
+        self._uow.membership_records = {
+            user_id: membership
+            for user_id, membership in self._uow.membership_records.items()
+            if membership.workspace_id != workspace_id
+        }
+        self._uow.invite_records = {
+            invite_id: invite
+            for invite_id, invite in self._uow.invite_records.items()
+            if invite.workspace_id != workspace_id
+        }
+
 
 class FakeMemberships:
     def __init__(self, uow: FakeUnitOfWork) -> None:
@@ -297,12 +311,28 @@ class FakeMemberships:
             for membership in self._uow.membership_records.values()
         )
 
+    async def remove(self, workspace_id: uuid.UUID, user_id: uuid.UUID) -> None:
+        self._uow.record("remove_membership")
+        membership = self._uow.membership_records.get(user_id)
+        if membership is not None and membership.workspace_id == workspace_id:
+            del self._uow.membership_records[user_id]
+
+    async def set_role(
+        self, workspace_id: uuid.UUID, user_id: uuid.UUID, role: WorkspaceRole
+    ) -> None:
+        self._uow.record("set_role")
+        self._uow.role_changes.append((user_id, role))
+        membership = self._uow.membership_records.get(user_id)
+        if membership is not None and membership.workspace_id == workspace_id:
+            self._uow.membership_records[user_id] = replace(membership, role=role)
+
 
 @dataclass
 class StoredInvite:
     workspace_id: uuid.UUID
     invite: InviteDTO
     token_hash: bytes = b""
+    author_id: uuid.UUID | None = None
     used_at: datetime | None = None
     used_by: uuid.UUID | None = None
     revoked_at: datetime | None = None
@@ -338,7 +368,7 @@ class FakeInvites:
             expires_at=INVITE_CREATED_AT + ttl,
         )
         self._uow.invite_records[invite.id] = StoredInvite(
-            workspace_id=workspace_id, invite=invite, token_hash=token_hash
+            workspace_id=workspace_id, invite=invite, token_hash=token_hash, author_id=created_by
         )
         return invite
 
@@ -407,6 +437,21 @@ class FakeInvites:
         self._uow.record("purge_invites")
         self._uow.purged.append(("invites", older_than))
 
+    async def revoke_created_by(
+        self, workspace_id: uuid.UUID, user_id: uuid.UUID, now: datetime
+    ) -> list[uuid.UUID]:
+        self._uow.record("revoke_created_by")
+        revoked: list[uuid.UUID] = []
+        for stored in self._uow.invite_records.values():
+            if (
+                stored.workspace_id == workspace_id
+                and stored.author_id == user_id
+                and stored.is_active(now)
+            ):
+                stored.revoked_at = INVITE_REVOKED_AT
+                revoked.append(stored.invite.id)
+        return revoked
+
 
 class FakeUnitOfWork:
     users: UserRepository
@@ -430,6 +475,7 @@ class FakeUnitOfWork:
         self.member_rows: dict[uuid.UUID, list[WorkspaceMemberDTO]] = {}
         self.member_limits: list[int] = []
         self.workspace_updates: list[tuple[uuid.UUID, str | None, WorkspaceTheme | None]] = []
+        self.role_changes: list[tuple[uuid.UUID, WorkspaceRole]] = []
         self.invite_records: dict[uuid.UUID, StoredInvite] = {}
         self.invite_limits: list[int] = []
         self.releases = dict(releases or {})
@@ -648,6 +694,32 @@ class FakeAudit:
         self.recorded.append(("member_joined", str(workspace_id), str(user_id), str(invite_id)))
         if self.uow is not None:
             self.uow.calls.append("member_joined")
+
+    def member_left(self, workspace_id: uuid.UUID, user_id: uuid.UUID) -> None:
+        self.recorded.append(("member_left", str(workspace_id), str(user_id)))
+        if self.uow is not None:
+            self.uow.calls.append("member_left")
+
+    def member_removed(
+        self, workspace_id: uuid.UUID, actor_id: uuid.UUID, user_id: uuid.UUID
+    ) -> None:
+        self.recorded.append(("member_removed", str(workspace_id), str(actor_id), str(user_id)))
+        if self.uow is not None:
+            self.uow.calls.append("member_removed")
+
+    def ownership_transferred(
+        self, workspace_id: uuid.UUID, from_user_id: uuid.UUID, to_user_id: uuid.UUID
+    ) -> None:
+        self.recorded.append(
+            ("ownership_transferred", str(workspace_id), str(from_user_id), str(to_user_id))
+        )
+        if self.uow is not None:
+            self.uow.calls.append("ownership_transferred")
+
+    def workspace_deleted(self, workspace_id: uuid.UUID, user_id: uuid.UUID) -> None:
+        self.recorded.append(("workspace_deleted", str(workspace_id), str(user_id)))
+        if self.uow is not None:
+            self.uow.calls.append("workspace_deleted")
 
 
 class FakeSessions:

@@ -1,7 +1,7 @@
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -62,3 +62,7 @@ class SqlWorkspaceRepository:
         if workspace is None:
             return None
         return self._to_dto(workspace)
+
+    async def delete(self, workspace_id: UUID) -> None:
+        query = delete(Workspace).where(Workspace.id == workspace_id)
+        await self._session.execute(query)

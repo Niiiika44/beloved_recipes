@@ -174,3 +174,15 @@ class SqlInviteRepository:
             )
         )
         await self._session.execute(query)
+
+    async def revoke_created_by(
+        self, workspace_id: UUID, user_id: UUID, now: datetime
+    ) -> list[UUID]:
+        query = (
+            update(Invite)
+            .where(Invite.created_by == user_id, *self._active(workspace_id, now))
+            .values(revoked_at=func.now(), updated_at=func.now())
+            .returning(Invite.id)
+        )
+        result = await self._session.execute(query)
+        return list(result.scalars())

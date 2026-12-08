@@ -4,6 +4,7 @@ from app.modules.identity.domain.exceptions import (
     AlreadyInWorkspaceError,
     InvalidSessionError,
     WorkspaceNotFoundError,
+    WorkspaceOwnerOnlyError,
 )
 from app.modules.identity.domain.limits import WORKSPACE_CREATE_LIMIT
 from app.modules.identity.domain.workspaces import MEMBERS_PER_WORKSPACE, normalize_workspace_name
@@ -95,3 +96,13 @@ async def update_workspace(
         workspace_id=access.workspace_id, user_id=access.user_id, fields=changed
     )
     return MyWorkspaceDTO(workspace=updated, role=role)
+
+
+async def delete_workspace(access: WorkspaceAccessDTO, uow: UnitOfWork, audit: AuditEvents) -> None:
+    async with uow:
+        actor = await lock_membership(access, uow)
+        if actor != WorkspaceRole.OWNER:
+            raise WorkspaceOwnerOnlyError()
+        await uow.workspaces.delete(access.workspace_id)
+        await uow.commit()
+    audit.workspace_deleted(access.workspace_id, access.user_id)

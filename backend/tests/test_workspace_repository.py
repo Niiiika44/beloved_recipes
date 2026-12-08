@@ -1,19 +1,24 @@
 import asyncio
 import contextlib
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Coroutine
 from datetime import UTC, datetime, timedelta
 from typing import Any, Self
 
 import pytest
 from fakes import FakeAudit, FakeEvents, FakeLimiter
-from sqlalchemy import event, func, select, text
+from sqlalchemy import event, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.modules.identity.domain.enums import WorkspaceRole, WorkspaceTheme
-from app.modules.identity.infrastructure.models import Membership, User, Workspace
+from app.modules.identity.domain.exceptions import (
+    OwnerCannotLeaveError,
+    WorkspaceNotFoundError,
+    WorkspaceOwnerOnlyError,
+)
+from app.modules.identity.infrastructure.models import Invite, Membership, User, Workspace
 from app.modules.identity.infrastructure.repositories.memberships import SqlMembershipRepository
 from app.modules.identity.infrastructure.repositories.users import SqlUserRepository
 from app.modules.identity.infrastructure.repositories.workspaces import SqlWorkspaceRepository
@@ -22,11 +27,19 @@ from app.modules.identity.service.dto import (
     MembershipDTO,
     MyWorkspaceDTO,
     NewWorkspaceDTO,
+    WorkspaceAccessDTO,
     WorkspaceDTO,
     WorkspaceMemberDTO,
 )
+from app.modules.identity.service.invites import create_invite
+from app.modules.identity.service.memberships import (
+    leave_workspace,
+    remove_member,
+    transfer_ownership,
+)
 from app.modules.identity.service.ports.membership_repository import MembershipRepository
-from app.modules.identity.service.workspaces import create_workspace
+from app.modules.identity.service.workspace_access import resolve_access
+from app.modules.identity.service.workspaces import create_workspace, delete_workspace
 
 
 @pytest.fixture
@@ -293,6 +306,14 @@ class MeetingMemberships:
 
     async def count(self, workspace_id: uuid.UUID) -> int:
         return await self._inner.count(workspace_id)
+
+    async def remove(self, workspace_id: uuid.UUID, user_id: uuid.UUID) -> None:
+        await self._inner.remove(workspace_id, user_id)
+
+    async def set_role(
+        self, workspace_id: uuid.UUID, user_id: uuid.UUID, role: WorkspaceRole
+    ) -> None:
+        await self._inner.set_role(workspace_id, user_id, role)
 
 
 class MeetingUnitOfWork(SqlAlchemyUnitOfWork):
@@ -662,3 +683,523 @@ async def test_update_writes_only_the_given_field(
     assert f"{written}=" in set_clause
     assert f"{untouched}=" not in set_clause
     assert "updated_at=" in set_clause
+
+
+async def test_remove_deletes_only_the_given_membership(session: AsyncSession) -> None:
+    owner = await _user(session)
+    member = await _user(session)
+    workspace = await _workspace_with(session, owner, WorkspaceRole.OWNER)
+    session.add(Membership(user_id=member.id, workspace_id=workspace.id, role=WorkspaceRole.MEMBER))
+    await session.flush()
+
+    await SqlMembershipRepository(session).remove(workspace.id, member.id)
+
+    assert await _memberships(session, workspace.id) == [(owner.id, WorkspaceRole.OWNER)]
+
+
+async def test_remove_keeps_the_membership_in_another_workspace(session: AsyncSession) -> None:
+    member = await _user(session)
+    home = await _workspace_with(session, member, WorkspaceRole.MEMBER)
+    foreign = await _workspace_with(session, await _user(session), WorkspaceRole.OWNER)
+    memberships = SqlMembershipRepository(session)
+
+    await memberships.remove(foreign.id, member.id)
+
+    assert await memberships.get_role(home.id, member.id) == WorkspaceRole.MEMBER
+
+
+async def _owner_and_member(
+    factory: async_sessionmaker[AsyncSession],
+) -> tuple[uuid.UUID, User, User]:
+    async with factory() as session:
+        owner = await _user(session)
+        member = await _user(session)
+        workspace = await _workspace_with(session, owner, WorkspaceRole.OWNER)
+        session.add(
+            Membership(user_id=member.id, workspace_id=workspace.id, role=WorkspaceRole.MEMBER)
+        )
+        await session.commit()
+    return workspace.id, owner, member
+
+
+async def _access(
+    factory: async_sessionmaker[AsyncSession], workspace_id: uuid.UUID, user: User
+) -> WorkspaceAccessDTO:
+    async with factory() as session:
+        found = await SqlUserRepository(session).get(user.id)
+    assert found is not None
+    return await resolve_access(found, workspace_id, SqlAlchemyUnitOfWork(factory))
+
+
+async def _hand_over(
+    factory: async_sessionmaker[AsyncSession], owner: User, successor: User
+) -> None:
+    async with factory() as session:
+        await session.execute(
+            update(Membership)
+            .where(Membership.user_id == owner.id)
+            .values(role=WorkspaceRole.MEMBER)
+        )
+        await session.execute(
+            update(Membership)
+            .where(Membership.user_id == successor.id)
+            .values(role=WorkspaceRole.OWNER)
+        )
+        await session.commit()
+
+
+async def _leave(factory: async_sessionmaker[AsyncSession], access: WorkspaceAccessDTO) -> None:
+    await leave_workspace(access, SqlAlchemyUnitOfWork(factory), FakeAudit(), datetime.now(UTC))
+
+
+async def _roles(
+    factory: async_sessionmaker[AsyncSession], workspace_id: uuid.UUID
+) -> set[tuple[Any, ...]]:
+    async with factory() as session:
+        return set(await _memberships(session, workspace_id))
+
+
+async def test_member_who_became_owner_after_the_access_check_cannot_leave(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    workspace_id, owner, member = await _owner_and_member(committing_factory)
+    access = await _access(committing_factory, workspace_id, member)
+    await _hand_over(committing_factory, owner, member)
+
+    with pytest.raises(OwnerCannotLeaveError):
+        await _leave(committing_factory, access)
+
+    assert access.role == WorkspaceRole.MEMBER
+    assert await _roles(committing_factory, workspace_id) == {
+        (owner.id, WorkspaceRole.MEMBER),
+        (member.id, WorkspaceRole.OWNER),
+    }
+
+
+async def test_owner_who_handed_over_after_the_access_check_may_leave(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    workspace_id, owner, member = await _owner_and_member(committing_factory)
+    access = await _access(committing_factory, workspace_id, owner)
+    await _hand_over(committing_factory, owner, member)
+
+    await _leave(committing_factory, access)
+
+    assert access.role == WorkspaceRole.OWNER
+    assert await _roles(committing_factory, workspace_id) == {(member.id, WorkspaceRole.OWNER)}
+
+
+async def test_set_role_changes_only_the_given_membership(session: AsyncSession) -> None:
+    owner = await _user(session)
+    member = await _user(session)
+    guest = await _user(session)
+    workspace = await _workspace_with(session, owner, WorkspaceRole.OWNER)
+    for user in (member, guest):
+        session.add(
+            Membership(user_id=user.id, workspace_id=workspace.id, role=WorkspaceRole.MEMBER)
+        )
+    await session.flush()
+    memberships = SqlMembershipRepository(session)
+
+    await memberships.set_role(workspace.id, owner.id, WorkspaceRole.MEMBER)
+    await memberships.set_role(workspace.id, member.id, WorkspaceRole.OWNER)
+
+    assert set(await _memberships(session, workspace.id)) == {
+        (owner.id, WorkspaceRole.MEMBER),
+        (member.id, WorkspaceRole.OWNER),
+        (guest.id, WorkspaceRole.MEMBER),
+    }
+
+
+async def test_set_role_keeps_the_membership_in_another_workspace(session: AsyncSession) -> None:
+    member = await _user(session)
+    home = await _workspace_with(session, member, WorkspaceRole.MEMBER)
+    foreign = await _workspace_with(session, await _user(session), WorkspaceRole.MEMBER)
+    memberships = SqlMembershipRepository(session)
+
+    await memberships.set_role(foreign.id, member.id, WorkspaceRole.OWNER)
+
+    assert await memberships.get_role(home.id, member.id) == WorkspaceRole.MEMBER
+
+
+async def test_promoting_before_demoting_is_stopped_by_the_one_owner_index(
+    session: AsyncSession,
+) -> None:
+    owner = await _user(session)
+    member = await _user(session)
+    workspace = await _workspace_with(session, owner, WorkspaceRole.OWNER)
+    session.add(Membership(user_id=member.id, workspace_id=workspace.id, role=WorkspaceRole.MEMBER))
+    await session.flush()
+
+    with pytest.raises(IntegrityError) as excinfo:
+        await SqlMembershipRepository(session).set_role(
+            workspace.id, member.id, WorkspaceRole.OWNER
+        )
+
+    assert "memberships_workspace_id_owner_key" in str(excinfo.value)
+
+
+async def _kitchen(
+    factory: async_sessionmaker[AsyncSession],
+) -> tuple[uuid.UUID, User, User, User]:
+    async with factory() as session:
+        owner = await _user(session)
+        member = await _user(session)
+        guest = await _user(session)
+        workspace = await _workspace_with(session, owner, WorkspaceRole.OWNER)
+        for user in (member, guest):
+            session.add(
+                Membership(user_id=user.id, workspace_id=workspace.id, role=WorkspaceRole.MEMBER)
+            )
+        await session.commit()
+    return workspace.id, owner, member, guest
+
+
+async def _transfer(
+    factory: async_sessionmaker[AsyncSession], access: WorkspaceAccessDTO, successor: User
+) -> MyWorkspaceDTO:
+    return await transfer_ownership(
+        access, successor.id, SqlAlchemyUnitOfWork(factory), FakeAudit()
+    )
+
+
+async def test_owner_who_handed_over_after_the_access_check_cannot_remove(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    workspace_id, owner, member, guest = await _kitchen(committing_factory)
+    access = await _access(committing_factory, workspace_id, owner)
+    await _transfer(committing_factory, access, guest)
+
+    with pytest.raises(WorkspaceOwnerOnlyError):
+        await remove_member(
+            access,
+            member.id,
+            SqlAlchemyUnitOfWork(committing_factory),
+            FakeAudit(),
+            datetime.now(UTC),
+        )
+
+    assert access.role == WorkspaceRole.OWNER
+    assert await _roles(committing_factory, workspace_id) == {
+        (owner.id, WorkspaceRole.MEMBER),
+        (member.id, WorkspaceRole.MEMBER),
+        (guest.id, WorkspaceRole.OWNER),
+    }
+
+
+async def test_owner_who_handed_over_cannot_hand_over_again_with_the_old_access(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    workspace_id, owner, member, guest = await _kitchen(committing_factory)
+    access = await _access(committing_factory, workspace_id, owner)
+    await _transfer(committing_factory, access, guest)
+
+    with pytest.raises(WorkspaceOwnerOnlyError):
+        await _transfer(committing_factory, access, member)
+
+    assert await _roles(committing_factory, workspace_id) == {
+        (owner.id, WorkspaceRole.MEMBER),
+        (member.id, WorkspaceRole.MEMBER),
+        (guest.id, WorkspaceRole.OWNER),
+    }
+
+
+class RoleChangeMeetingMemberships(SqlMembershipRepository):
+    def __init__(self, session: AsyncSession, rendezvous: Rendezvous) -> None:
+        super().__init__(session)
+        self._rendezvous = rendezvous
+
+    async def set_role(
+        self, workspace_id: uuid.UUID, user_id: uuid.UUID, role: WorkspaceRole
+    ) -> None:
+        await self._rendezvous.meet()
+        await super().set_role(workspace_id, user_id, role)
+
+
+class RoleChangeMeetingUnitOfWork(SqlAlchemyUnitOfWork):
+    def __init__(
+        self, session_factory: async_sessionmaker[AsyncSession], rendezvous: Rendezvous
+    ) -> None:
+        super().__init__(session_factory)
+        self._rendezvous = rendezvous
+
+    async def __aenter__(self) -> Self:
+        await super().__aenter__()
+        self.memberships = RoleChangeMeetingMemberships(self._session, self._rendezvous)
+        return self
+
+
+async def test_two_transfers_by_one_owner_meeting_at_the_role_change_leave_one_owner(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    workspace_id, owner, member, guest = await _kitchen(committing_factory)
+    access = await _access(committing_factory, workspace_id, owner)
+    rendezvous = Rendezvous(parties=2, patience_seconds=0.5)
+    successors = [member, guest]
+
+    async def attempt(successor: User) -> MyWorkspaceDTO:
+        return await transfer_ownership(
+            access,
+            successor.id,
+            RoleChangeMeetingUnitOfWork(committing_factory, rendezvous),
+            FakeAudit(),
+        )
+
+    outcomes = await asyncio.gather(
+        *(attempt(successor) for successor in successors), return_exceptions=True
+    )
+
+    assert sorted(type(outcome).__name__ for outcome in outcomes) == [
+        "MyWorkspaceDTO",
+        "WorkspaceOwnerOnlyError",
+    ]
+    winner = next(
+        successor
+        for successor, outcome in zip(successors, outcomes, strict=True)
+        if isinstance(outcome, MyWorkspaceDTO)
+    )
+    assert await _roles(committing_factory, workspace_id) == {
+        (owner.id, WorkspaceRole.MEMBER),
+        *(
+            (successor.id, WorkspaceRole.OWNER if successor is winner else WorkspaceRole.MEMBER)
+            for successor in successors
+        ),
+    }
+
+
+async def _invite_into(session: AsyncSession, workspace_id: uuid.UUID, author: User) -> Invite:
+    invite = Invite(
+        workspace_id=workspace_id,
+        created_by=author.id,
+        token_hash=uuid.uuid4().bytes * 2,
+        expires_at=datetime.now(UTC) + timedelta(days=7),
+    )
+    session.add(invite)
+    await session.flush()
+    return invite
+
+
+async def _contents(session: AsyncSession, workspace_id: uuid.UUID) -> tuple[int | None, ...]:
+    return (
+        await session.scalar(
+            select(func.count()).select_from(Workspace).where(Workspace.id == workspace_id)
+        ),
+        await session.scalar(
+            select(func.count())
+            .select_from(Membership)
+            .where(Membership.workspace_id == workspace_id)
+        ),
+        await session.scalar(
+            select(func.count()).select_from(Invite).where(Invite.workspace_id == workspace_id)
+        ),
+    )
+
+
+async def _contents_of(
+    factory: async_sessionmaker[AsyncSession], workspace_id: uuid.UUID
+) -> tuple[int | None, ...]:
+    async with factory() as session:
+        return await _contents(session, workspace_id)
+
+
+async def _someone_waits_for_a_lock(factory: async_sessionmaker[AsyncSession]) -> None:
+    async with asyncio.timeout(5):
+        while True:
+            async with factory() as observer:
+                waiting = await observer.scalar(
+                    text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'")
+                )
+            if waiting:
+                return
+            await asyncio.sleep(0.01)
+
+
+async def _delete(factory: async_sessionmaker[AsyncSession], access: WorkspaceAccessDTO) -> None:
+    await delete_workspace(access, SqlAlchemyUnitOfWork(factory), FakeAudit())
+
+
+async def test_delete_removes_the_workspace_with_its_members_and_invites(
+    session: AsyncSession,
+) -> None:
+    owner = await _user(session)
+    member = await _user(session)
+    workspace = await _workspace_with(session, owner, WorkspaceRole.OWNER)
+    session.add(Membership(user_id=member.id, workspace_id=workspace.id, role=WorkspaceRole.MEMBER))
+    await _invite_into(session, workspace.id, member)
+    neighbour_owner = await _user(session)
+    neighbour = await _workspace_with(session, neighbour_owner, WorkspaceRole.OWNER)
+    await _invite_into(session, neighbour.id, neighbour_owner)
+
+    await SqlWorkspaceRepository(session).delete(workspace.id)
+
+    assert await _contents(session, workspace.id) == (0, 0, 0)
+    assert await _contents(session, neighbour.id) == (1, 1, 1)
+
+
+async def test_deletion_waits_for_a_transaction_adding_to_the_workspace_and_removes_its_rows(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    workspace_id, owner, member, _ = await _kitchen(committing_factory)
+    access = await _access(committing_factory, workspace_id, owner)
+
+    async with committing_factory() as holder:
+        await SqlWorkspaceRepository(holder).lock(workspace_id)
+        await holder.execute(
+            select(Membership.user_id)
+            .where(Membership.user_id == member.id)
+            .with_for_update(read=True, key_share=True)
+        )
+        await _invite_into(holder, workspace_id, member)
+        deleting = asyncio.create_task(_delete(committing_factory, access))
+        await _someone_waits_for_a_lock(committing_factory)
+        waited = not deleting.done()
+        await holder.commit()
+    async with asyncio.timeout(5):
+        await deleting
+
+    assert waited
+    assert await _contents_of(committing_factory, workspace_id) == (0, 0, 0)
+
+
+async def test_owner_who_handed_over_after_the_access_check_cannot_delete(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    workspace_id, owner, _, guest = await _kitchen(committing_factory)
+    access = await _access(committing_factory, workspace_id, owner)
+    await _transfer(committing_factory, access, guest)
+
+    with pytest.raises(WorkspaceOwnerOnlyError):
+        await _delete(committing_factory, access)
+
+    assert await _contents_of(committing_factory, workspace_id) == (1, 3, 0)
+
+
+class Gate(Rendezvous):
+    def __init__(self, patience_seconds: float) -> None:
+        super().__init__(parties=1, patience_seconds=patience_seconds)
+        self.reached = asyncio.Event()
+        self.opened = asyncio.Event()
+
+    async def meet(self) -> None:
+        self.reached.set()
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(self._patience_seconds):
+                await self.opened.wait()
+
+
+async def test_deletion_waiting_behind_a_transfer_sees_the_new_role(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    workspace_id, owner, member, guest = await _kitchen(committing_factory)
+    access = await _access(committing_factory, workspace_id, owner)
+    gate = Gate(patience_seconds=5)
+    transferring = asyncio.create_task(
+        transfer_ownership(
+            access, guest.id, RoleChangeMeetingUnitOfWork(committing_factory, gate), FakeAudit()
+        )
+    )
+    async with asyncio.timeout(5):
+        await gate.reached.wait()
+
+    deleting = asyncio.create_task(_delete(committing_factory, access))
+    try:
+        await _someone_waits_for_a_lock(committing_factory)
+    finally:
+        gate.opened.set()
+    await transferring
+
+    with pytest.raises(WorkspaceOwnerOnlyError):
+        async with asyncio.timeout(5):
+            await deleting
+    assert await _contents_of(committing_factory, workspace_id) == (1, 3, 0)
+    assert await _roles(committing_factory, workspace_id) == {
+        (owner.id, WorkspaceRole.MEMBER),
+        (member.id, WorkspaceRole.MEMBER),
+        (guest.id, WorkspaceRole.OWNER),
+    }
+
+
+class GatedWorkspaces(SqlWorkspaceRepository):
+    def __init__(self, session: AsyncSession, gate: Gate) -> None:
+        super().__init__(session)
+        self._gate = gate
+
+    async def delete(self, workspace_id: uuid.UUID) -> None:
+        await self._gate.meet()
+        await super().delete(workspace_id)
+
+
+class GatedDeletionUnitOfWork(SqlAlchemyUnitOfWork):
+    def __init__(self, session_factory: async_sessionmaker[AsyncSession], gate: Gate) -> None:
+        super().__init__(session_factory)
+        self._gate = gate
+
+    async def __aenter__(self) -> Self:
+        await super().__aenter__()
+        self.workspaces = GatedWorkspaces(self._session, self._gate)
+        return self
+
+
+async def _behind_a_deletion(
+    factory: async_sessionmaker[AsyncSession],
+    owner_access: WorkspaceAccessDTO,
+    attempt: Callable[[], Coroutine[Any, Any, object]],
+) -> object:
+    gate = Gate(patience_seconds=5)
+    deleting = asyncio.create_task(
+        delete_workspace(owner_access, GatedDeletionUnitOfWork(factory, gate), FakeAudit())
+    )
+    async with asyncio.timeout(5):
+        await gate.reached.wait()
+    attempting = asyncio.create_task(attempt())
+    try:
+        await _someone_waits_for_a_lock(factory)
+    finally:
+        gate.opened.set()
+    await deleting
+    outcomes = await asyncio.gather(attempting, return_exceptions=True)
+    return outcomes[0]
+
+
+async def test_invite_created_behind_a_deletion_finds_no_workspace(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    workspace_id, owner, member, _ = await _kitchen(committing_factory)
+    owner_access = await _access(committing_factory, workspace_id, owner)
+    member_access = await _access(committing_factory, workspace_id, member)
+
+    outcome = await _behind_a_deletion(
+        committing_factory,
+        owner_access,
+        lambda: create_invite(
+            member_access,
+            SqlAlchemyUnitOfWork(committing_factory),
+            FakeLimiter(),
+            FakeEvents(),
+            FakeAudit(),
+            "https://recipes.example.org",
+            datetime.now(UTC),
+        ),
+    )
+
+    assert isinstance(outcome, WorkspaceNotFoundError)
+    assert await _contents_of(committing_factory, workspace_id) == (0, 0, 0)
+
+
+async def test_leaving_behind_a_deletion_finds_no_workspace(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    workspace_id, owner, member, _ = await _kitchen(committing_factory)
+    owner_access = await _access(committing_factory, workspace_id, owner)
+    member_access = await _access(committing_factory, workspace_id, member)
+
+    outcome = await _behind_a_deletion(
+        committing_factory,
+        owner_access,
+        lambda: leave_workspace(
+            member_access, SqlAlchemyUnitOfWork(committing_factory), FakeAudit(), datetime.now(UTC)
+        ),
+    )
+
+    assert isinstance(outcome, WorkspaceNotFoundError)
+    assert await _contents_of(committing_factory, workspace_id) == (0, 0, 0)

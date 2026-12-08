@@ -36,6 +36,7 @@ from app.modules.identity.service.dto import (
     WorkspaceMemberDTO,
 )
 from app.modules.identity.service.invites import accept_invite, create_invite
+from app.modules.identity.service.memberships import leave_workspace
 from app.modules.identity.service.ports.invite_repository import InviteRepository
 from app.modules.identity.service.ports.membership_repository import MembershipRepository
 from app.modules.identity.service.ports.workspace_repository import WorkspaceRepository
@@ -457,6 +458,11 @@ class MeetingInvites:
     async def purge(self, older_than: timedelta) -> None:
         await self._inner.purge(older_than)
 
+    async def revoke_created_by(
+        self, workspace_id: uuid.UUID, user_id: uuid.UUID, now: datetime
+    ) -> list[uuid.UUID]:
+        return await self._inner.revoke_created_by(workspace_id, user_id, now)
+
 
 class MeetingUnitOfWork(SqlAlchemyUnitOfWork):
     def __init__(
@@ -677,6 +683,9 @@ class MeetingWorkspaces:
     ) -> WorkspaceDTO | None:
         return await self._inner.update(workspace_id, name, theme)
 
+    async def delete(self, workspace_id: uuid.UUID) -> None:
+        await self._inner.delete(workspace_id)
+
 
 class LockMeetingUnitOfWork(SqlAlchemyUnitOfWork):
     def __init__(
@@ -711,6 +720,14 @@ class CountMeetingMemberships:
     async def count(self, workspace_id: uuid.UUID) -> int:
         await self._rendezvous.meet()
         return await self._inner.count(workspace_id)
+
+    async def remove(self, workspace_id: uuid.UUID, user_id: uuid.UUID) -> None:
+        await self._inner.remove(workspace_id, user_id)
+
+    async def set_role(
+        self, workspace_id: uuid.UUID, user_id: uuid.UUID, role: WorkspaceRole
+    ) -> None:
+        await self._inner.set_role(workspace_id, user_id, role)
 
 
 class CountMeetingUnitOfWork(SqlAlchemyUnitOfWork):
@@ -974,3 +991,111 @@ async def test_purge_leaves_workspaces_and_members_alone(session: AsyncSession) 
 
     assert await session.scalar(select(func.count()).select_from(Workspace)) == 1
     assert await SqlMembershipRepository(session).count(workspace.id) == 2
+
+
+async def _revoked_at(session: AsyncSession, invite: Invite) -> datetime | None:
+    await session.refresh(invite)
+    return invite.revoked_at
+
+
+async def test_revoke_created_by_revokes_active_invites_of_the_author_in_the_workspace(
+    session: AsyncSession,
+) -> None:
+    author = await _user(session)
+    workspace = await _workspace(session, await _user(session), author)
+    first = await _invite(session, workspace, author)
+    second = await _invite(session, workspace, author)
+    now = await _now(session)
+
+    revoked = await SqlInviteRepository(session).revoke_created_by(workspace.id, author.id, now)
+
+    assert sorted(revoked) == sorted([first.id, second.id])
+    assert [await _revoked_at(session, first), await _revoked_at(session, second)] == [now, now]
+
+
+async def test_revoke_created_by_keeps_invites_it_must_not_touch(session: AsyncSession) -> None:
+    author = await _user(session)
+    other = await _user(session)
+    workspace = await _workspace(session, other, author)
+    neighbour = await _workspace(session, await _user(session))
+    now = await _now(session)
+    earlier = now - timedelta(hours=1)
+    kept = {
+        "of another author": await _invite(session, workspace, other),
+        "without an author": await _invite(session, workspace),
+        "used": await _invite(session, workspace, author, used_at=earlier, used_by=other.id),
+        "revoked": await _invite(session, workspace, author, revoked_at=earlier),
+        "expired": await _invite(session, workspace, author, expires_at=now),
+        "in another workspace": await _invite(session, neighbour, author),
+    }
+    expected = {name: invite.revoked_at for name, invite in kept.items()}
+
+    revoked = await SqlInviteRepository(session).revoke_created_by(workspace.id, author.id, now)
+
+    assert revoked == []
+    assert {name: await _revoked_at(session, invite) for name, invite in kept.items()} == expected
+
+
+async def test_revoke_created_by_judges_expiry_by_the_given_moment(session: AsyncSession) -> None:
+    author = await _user(session)
+    workspace = await _workspace(session, author)
+    now = await _now(session)
+    await _invite(session, workspace, author, expires_at=now + timedelta(hours=1))
+    lasting = await _invite(session, workspace, author, expires_at=now + timedelta(hours=3))
+
+    revoked = await SqlInviteRepository(session).revoke_created_by(
+        workspace.id, author.id, now + timedelta(hours=2)
+    )
+
+    assert revoked == [lasting.id]
+
+
+class Gate(Rendezvous):
+    def __init__(self, patience_seconds: float) -> None:
+        super().__init__(parties=1, patience_seconds=patience_seconds)
+        self.reached = asyncio.Event()
+        self.opened = asyncio.Event()
+
+    async def meet(self) -> None:
+        self.reached.set()
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(self._patience_seconds):
+                await self.opened.wait()
+
+
+async def test_invite_created_while_its_author_leaves_is_revoked_with_the_departure(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with committing_factory() as session:
+        owner = await _user(session)
+        leaver = await _user(session)
+        workspace = await _workspace(session, owner, leaver)
+        await session.commit()
+        now = await _now(session)
+    access = WorkspaceAccessDTO(
+        workspace_id=workspace.id, user_id=leaver.id, role=WorkspaceRole.MEMBER
+    )
+    gate = Gate(patience_seconds=0.5)
+    creating = asyncio.create_task(
+        create_invite(
+            access,
+            MeetingUnitOfWork(committing_factory, gate),
+            FakeLimiter(),
+            FakeEvents(),
+            FakeAudit(),
+            "https://recipes.example.org",
+            now,
+        )
+    )
+    async with asyncio.timeout(5):
+        await gate.reached.wait()
+
+    await leave_workspace(access, SqlAlchemyUnitOfWork(committing_factory), FakeAudit(), now)
+    gate.opened.set()
+    created = await creating
+
+    async with committing_factory() as session:
+        invite = await session.get(Invite, created.invite.id)
+        assert invite is not None
+        assert invite.revoked_at is not None
+        assert await session.get(Membership, leaver.id) is None

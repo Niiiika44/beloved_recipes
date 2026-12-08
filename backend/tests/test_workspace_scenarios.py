@@ -16,6 +16,7 @@ from app.modules.identity.domain.exceptions import (
     AlreadyInWorkspaceError,
     InvalidWorkspaceNameError,
     WorkspaceNotFoundError,
+    WorkspaceOwnerOnlyError,
 )
 from app.modules.identity.domain.limits import WORKSPACE_CREATE_LIMIT
 from app.modules.identity.service.dto import (
@@ -31,6 +32,7 @@ from app.modules.identity.service.dto import (
 from app.modules.identity.service.ports.audit_events import AuditEvents
 from app.modules.identity.service.workspaces import (
     create_workspace,
+    delete_workspace,
     get_workspace,
     list_members,
     update_workspace,
@@ -460,3 +462,111 @@ async def test_invalid_name_is_rejected_before_locking() -> None:
         await editing.update(name="   ")
 
     assert editing.uow.calls == []
+
+
+class Deletion:
+    def __init__(
+        self,
+        role: WorkspaceRole = WorkspaceRole.OWNER,
+        seen_as: WorkspaceRole = WorkspaceRole.OWNER,
+    ) -> None:
+        self.access = _access(seen_as)
+        self.uow = FakeUnitOfWork()
+        self.audit = FakeAudit(self.uow)
+        self.stored = _stored(self.uow, self.access.workspace_id)
+        self.uow.membership_records[self.access.user_id] = MembershipDTO(
+            workspace_id=self.access.workspace_id, workspace_name="Дом", role=role
+        )
+        self.neighbour = _stored(self.uow, uuid.uuid7())
+        self.uow.membership_records[uuid.uuid7()] = MembershipDTO(
+            workspace_id=self.neighbour.id, workspace_name="Дом", role=WorkspaceRole.OWNER
+        )
+
+    async def delete(self) -> None:
+        await delete_workspace(self.access, self.uow, self.audit)
+
+    def remaining(self) -> list[uuid.UUID]:
+        return list(self.uow.workspace_records)
+
+
+async def test_owner_deletes_the_workspace_and_others_stay() -> None:
+    deletion = Deletion()
+
+    await deletion.delete()
+
+    assert deletion.remaining() == [deletion.neighbour.id]
+    assert deletion.uow.commits == 1
+
+
+async def test_deletion_locks_checks_the_role_deletes_and_audits_after_commit() -> None:
+    deletion = Deletion()
+
+    await deletion.delete()
+
+    assert deletion.uow.calls == [
+        "lock_workspace",
+        "get_role",
+        "delete_workspace",
+        "commit",
+        "workspace_deleted",
+    ]
+
+
+async def test_deletion_is_audited_as_the_owners_act() -> None:
+    deletion = Deletion()
+
+    await deletion.delete()
+
+    assert deletion.audit.recorded == [
+        ("workspace_deleted", str(deletion.access.workspace_id), str(deletion.access.user_id))
+    ]
+
+
+async def test_member_cannot_delete_and_nothing_changes() -> None:
+    deletion = Deletion(role=WorkspaceRole.MEMBER, seen_as=WorkspaceRole.MEMBER)
+
+    with pytest.raises(WorkspaceOwnerOnlyError):
+        await deletion.delete()
+
+    assert deletion.uow.calls == ["lock_workspace", "get_role"]
+    assert len(deletion.remaining()) == 2
+    assert deletion.audit.recorded == []
+
+
+async def test_owner_who_handed_over_after_the_access_check_cannot_delete() -> None:
+    deletion = Deletion(role=WorkspaceRole.MEMBER, seen_as=WorkspaceRole.OWNER)
+
+    with pytest.raises(WorkspaceOwnerOnlyError):
+        await deletion.delete()
+
+    assert len(deletion.remaining()) == 2
+
+
+async def test_member_who_became_owner_after_the_access_check_may_delete() -> None:
+    deletion = Deletion(role=WorkspaceRole.OWNER, seen_as=WorkspaceRole.MEMBER)
+
+    await deletion.delete()
+
+    assert deletion.remaining() == [deletion.neighbour.id]
+
+
+async def test_member_who_left_after_the_access_check_cannot_delete() -> None:
+    deletion = Deletion()
+    del deletion.uow.membership_records[deletion.access.user_id]
+
+    with pytest.raises(WorkspaceNotFoundError):
+        await deletion.delete()
+
+    assert deletion.uow.calls == ["lock_workspace", "get_role"]
+    assert len(deletion.remaining()) == 2
+
+
+async def test_deleted_workspace_cannot_be_deleted_again() -> None:
+    deletion = Deletion()
+    del deletion.uow.workspace_records[deletion.access.workspace_id]
+
+    with pytest.raises(WorkspaceNotFoundError):
+        await deletion.delete()
+
+    assert deletion.uow.calls == ["lock_workspace"]
+    assert deletion.audit.recorded == []

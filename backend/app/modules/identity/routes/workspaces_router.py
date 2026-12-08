@@ -21,6 +21,7 @@ from app.modules.identity.routes.schemas.invites import (
     InviteResponse,
     InvitesResponse,
 )
+from app.modules.identity.routes.schemas.memberships import TransferOwnershipRequest
 from app.modules.identity.routes.schemas.workspaces import (
     CreateWorkspaceRequest,
     UpdateWorkspaceRequest,
@@ -37,12 +38,18 @@ from app.modules.identity.service.dto import (
     WorkspaceChangesDTO,
 )
 from app.modules.identity.service.invites import create_invite, list_invites, revoke_invite
+from app.modules.identity.service.memberships import (
+    leave_workspace,
+    remove_member,
+    transfer_ownership,
+)
 from app.modules.identity.service.ports.audit_events import AuditEvents
 from app.modules.identity.service.ports.rate_limiter import RateLimiter
 from app.modules.identity.service.ports.security_events import SecurityEvents
 from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 from app.modules.identity.service.workspaces import (
     create_workspace,
+    delete_workspace,
     get_workspace,
     list_members,
     update_workspace,
@@ -263,3 +270,100 @@ async def delete_invite(
     await revoke_invite(
         access=access, invite_id=invite_id, uow=uow, audit=audit, now=datetime.now(UTC)
     )
+
+
+@router.delete(
+    "/{workspace_id}/members/me",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Leave a workspace",
+    responses={
+        204: {"description": "The user has left; their active invites are revoked"},
+        404: {"description": "No such workspace, or the user is not its member"},
+        409: {"description": "The owner cannot leave the workspace (owner-cannot-leave)"},
+        422: {"description": "Workspace id is not a UUID"},
+        503: {"description": "Session store is unavailable"},
+    },
+)
+async def quit_workspace(
+    response: Response,
+    access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
+    uow: Annotated[UnitOfWork, Depends(get_uow)],
+    audit: Annotated[AuditEvents, Depends(get_audit_events)],
+) -> None:
+    response.headers["Cache-Control"] = "no-store"
+    await leave_workspace(access=access, uow=uow, audit=audit, now=datetime.now(UTC))
+
+
+@router.delete(
+    "/{workspace_id}/members/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Remove a member from the workspace",
+    responses={
+        204: {"description": "The member is removed; their active invites are revoked"},
+        403: {"description": "Not the owner (workspace-owner-only), or nickname is not set yet"},
+        404: {"description": "No such workspace, or no such member in it (member-not-found)"},
+        409: {"description": "The owner cannot remove themselves (owner-cannot-leave)"},
+        422: {"description": "Workspace id or user id is not a UUID"},
+        503: {"description": "Session store is unavailable"},
+    },
+)
+async def delete_member(
+    user_id: UUID,
+    response: Response,
+    access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
+    uow: Annotated[UnitOfWork, Depends(get_uow)],
+    audit: Annotated[AuditEvents, Depends(get_audit_events)],
+) -> None:
+    response.headers["Cache-Control"] = "no-store"
+    await remove_member(access=access, user_id=user_id, uow=uow, audit=audit, now=datetime.now(UTC))
+
+
+@router.put(
+    "/{workspace_id}/owner",
+    response_model=WorkspaceDetailResponse,
+    summary="Make another member the owner of the workspace",
+    responses={
+        200: {"description": "The member is the owner now; role shows the current user's new role"},
+        403: {"description": "Not the owner (workspace-owner-only), or nickname is not set yet"},
+        404: {"description": "No such workspace, or no such member in it (member-not-found)"},
+        422: {"description": "Invalid workspace id or request body"},
+        503: {"description": "Session store is unavailable"},
+    },
+)
+async def put_owner(
+    request: TransferOwnershipRequest,
+    response: Response,
+    access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
+    uow: Annotated[UnitOfWork, Depends(get_uow)],
+    audit: Annotated[AuditEvents, Depends(get_audit_events)],
+) -> WorkspaceDetailResponse:
+    my_workspace = await transfer_ownership(
+        access=access, new_owner_id=request.user_id, uow=uow, audit=audit
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return workspace_detail(my_workspace)
+
+
+@router.delete(
+    "/{workspace_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Delete the workspace",
+    responses={
+        204: {"description": "The workspace is deleted together with its members and invites"},
+        403: {"description": "Not the owner (workspace-owner-only), or nickname is not set yet"},
+        404: {"description": "No such workspace, or the user is not its member"},
+        422: {"description": "Workspace id is not a UUID"},
+        503: {"description": "Session store is unavailable"},
+    },
+)
+async def remove_workspace(
+    response: Response,
+    access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
+    uow: Annotated[UnitOfWork, Depends(get_uow)],
+    audit: Annotated[AuditEvents, Depends(get_audit_events)],
+) -> None:
+    response.headers["Cache-Control"] = "no-store"
+    await delete_workspace(access=access, uow=uow, audit=audit)

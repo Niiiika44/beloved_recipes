@@ -44,3 +44,29 @@ class StructlogAuditEvents:
             user_id=str(user_id),
             invite_id=str(invite_id),
         )
+
+    def member_left(self, workspace_id: UUID, user_id: UUID) -> None:
+        self._logger.info("audit.member_left", workspace_id=str(workspace_id), user_id=str(user_id))
+
+    def member_removed(self, workspace_id: UUID, actor_id: UUID, user_id: UUID) -> None:
+        self._logger.info(
+            "audit.member_removed",
+            workspace_id=str(workspace_id),
+            actor_id=str(actor_id),
+            user_id=str(user_id),
+        )
+
+    def ownership_transferred(
+        self, workspace_id: UUID, from_user_id: UUID, to_user_id: UUID
+    ) -> None:
+        self._logger.info(
+            "audit.ownership_transferred",
+            workspace_id=str(workspace_id),
+            from_user_id=str(from_user_id),
+            to_user_id=str(to_user_id),
+        )
+
+    def workspace_deleted(self, workspace_id: UUID, user_id: UUID) -> None:
+        self._logger.info(
+            "audit.workspace_deleted", workspace_id=str(workspace_id), user_id=str(user_id)
+        )

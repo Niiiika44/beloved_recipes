@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -82,3 +82,17 @@ class SqlMembershipRepository:
         )
         result = await self._session.execute(query)
         return result.scalar_one()
+
+    async def remove(self, workspace_id: UUID, user_id: UUID) -> None:
+        query = delete(Membership).where(
+            Membership.workspace_id == workspace_id, Membership.user_id == user_id
+        )
+        await self._session.execute(query)
+
+    async def set_role(self, workspace_id: UUID, user_id: UUID, role: WorkspaceRole) -> None:
+        query = (
+            update(Membership)
+            .where(Membership.workspace_id == workspace_id, Membership.user_id == user_id)
+            .values(role=role)
+        )
+        await self._session.execute(query)

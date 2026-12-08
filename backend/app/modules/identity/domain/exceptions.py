@@ -169,3 +169,24 @@ class InviteRevokedError(InvalidInputError):
 
     def __init__(self) -> None:
         super().__init__("Invite is revoked")
+
+
+class OwnerCannotLeaveError(ConflictError):
+    code = "owner_cannot_leave"
+
+    def __init__(self) -> None:
+        super().__init__("Transfer ownership or delete the workspace first")
+
+
+class WorkspaceOwnerOnlyError(PermissionDeniedError):
+    code = "workspace_owner_only"
+
+    def __init__(self) -> None:
+        super().__init__("Only the owner can do this")
+
+
+class MemberNotFoundError(NotFoundError):
+    code = "member_not_found"
+
+    def __init__(self) -> None:
+        super().__init__("User is not a member of this workspace")
