@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query
 
 from app.modules.identity.routes.dependencies import get_current_user, get_rate_limiter, get_uow
 from app.modules.identity.routes.schemas.nicknames import NicknameAvailabilityResponse
@@ -34,12 +34,10 @@ router = APIRouter(
 )
 async def get_nickname_availability(
     nickname: Annotated[str, Query(description="Nickname as typed by the user")],
-    response: Response,
     current_user: Annotated[UserDTO, Depends(get_current_user)],
     rate_limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
 ) -> NicknameAvailabilityResponse:
-    response.headers["Cache-Control"] = "no-store"
     availability = await check_nickname(
         user=current_user, raw=nickname, uow=uow, limiter=rate_limiter, now=datetime.now(UTC)
     )

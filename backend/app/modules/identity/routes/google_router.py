@@ -51,7 +51,6 @@ router = APIRouter(tags=["auth"])
 def _to_login_page(error: str) -> RedirectResponse:
     query = urlencode({"error": error.replace("_", "-")})
     response = RedirectResponse(f"{LOGIN_PAGE_PATH}?{query}", status_code=status.HTTP_303_SEE_OTHER)
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -95,7 +94,6 @@ async def google_login(
         logger.error("auth.google_login_unavailable", exc_info=exc)
         return _to_login_page("unavailable")
     response = RedirectResponse(start.authorization_url, status_code=status.HTTP_302_FOUND)
-    response.headers["Cache-Control"] = "no-store"
     response.set_cookie(
         key=BINDING_COOKIE,
         value=start.browser_binding,
@@ -152,7 +150,6 @@ async def google_callback(
             response = _to_login_page("unavailable")
         else:
             response = RedirectResponse(result.next, status_code=status.HTTP_303_SEE_OTHER)
-            response.headers["Cache-Control"] = "no-store"
             set_session_cookie(response, settings, result.token)
     _drop_binding(response, settings)
     return response
@@ -170,10 +167,8 @@ async def google_callback(
 )
 async def google_not_me(
     body: GoogleNotMeRequest,
-    response: Response,
     tokens: Annotated[OneTimeTokenStore, Depends(get_one_time_token_store)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
     events: Annotated[SecurityEvents, Depends(get_security_events)],
 ) -> None:
-    response.headers["Cache-Control"] = "no-store"
     await disown_google_login(body.token, tokens, uow, events)

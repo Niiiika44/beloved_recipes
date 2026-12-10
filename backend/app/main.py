@@ -5,9 +5,11 @@ import httpx
 import structlog
 from fastapi import APIRouter, FastAPI
 
+from app.api.body_limit import BodyLimitMiddleware
 from app.api.exceptions import register_exception_handlers
 from app.api.health import router as health_router
 from app.api.paths import API_V1_PREFIX, GOOGLE_CALLBACK_PATH
+from app.api.security_headers import security_headers
 from app.core.config import get_settings
 from app.core.db import dispose_engine, get_session_factory
 from app.core.logging import configure_logging
@@ -66,6 +68,8 @@ def create_app() -> FastAPI:
         openapi_url=None if settings.app.is_prod else "/openapi.json",
     )
     register_exception_handlers(app)
+    app.add_middleware(BodyLimitMiddleware)
+    app.middleware("http")(security_headers)
     app.middleware("http")(request_context)
     api_router = APIRouter(prefix=API_V1_PREFIX)
     app.include_router(api_router)

@@ -106,6 +106,29 @@ def problem_response(
     headers: Mapping[str, str] | None = None,
     extensions: Mapping[str, Any] | None = None,
 ) -> JSONResponse:
+    return problem_response_for_path(
+        request.url.path,
+        status=status,
+        title=title,
+        detail=detail,
+        problem_type_uri=problem_type_uri,
+        errors=errors,
+        headers=headers,
+        extensions=extensions,
+    )
+
+
+def problem_response_for_path(
+    path: str,
+    *,
+    status: int,
+    title: str,
+    detail: str | None = None,
+    problem_type_uri: str = BLANK_TYPE,
+    errors: list[dict[str, Any]] | None = None,
+    headers: Mapping[str, str] | None = None,
+    extensions: Mapping[str, Any] | None = None,
+) -> JSONResponse:
     request_id = get_request_id()
     all_headers = {**(headers or {}), "X-Request-ID": request_id}
     problem = ProblemDetail(
@@ -113,7 +136,7 @@ def problem_response(
         title=title,
         status=status,
         detail=detail,
-        instance=request.url.path,
+        instance=path,
         request_id=request_id,
         errors=errors,
         **(extensions or {}),

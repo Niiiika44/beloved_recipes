@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Request
 
 from app.api.paths import INVITES_PATH
 from app.modules.identity.routes.dependencies import (
@@ -49,7 +49,6 @@ def _redemption(body: InviteTokenRequest, request: Request) -> InviteRedemptionD
 async def post_invite_preview(
     body: InviteTokenRequest,
     request: Request,
-    response: Response,
     uow: Annotated[UnitOfWork, Depends(get_uow)],
     rate_limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
     events: Annotated[SecurityEvents, Depends(get_security_events)],
@@ -61,7 +60,6 @@ async def post_invite_preview(
         events=events,
         now=datetime.now(UTC),
     )
-    response.headers["Cache-Control"] = "no-store"
     return InvitePreviewResponse.model_validate(preview, from_attributes=True)
 
 
@@ -91,7 +89,6 @@ async def post_invite_preview(
 async def post_invite_accept(
     body: InviteTokenRequest,
     request: Request,
-    response: Response,
     current_user: Annotated[UserDTO, Depends(require_nickname)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
     rate_limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
@@ -107,5 +104,4 @@ async def post_invite_accept(
         events=events,
         now=datetime.now(UTC),
     )
-    response.headers["Cache-Control"] = "no-store"
     return workspace_detail(joined)

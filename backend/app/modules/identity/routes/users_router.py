@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends
 
 from app.modules.identity.routes.dependencies import get_current_user, get_rate_limiter, get_uow
 from app.modules.identity.routes.schemas.profile import (
@@ -33,12 +33,10 @@ router = APIRouter(
     },
 )
 async def get_my_identity(
-    response: Response,
     current_user: Annotated[UserDTO, Depends(get_current_user)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
 ) -> MeResponse:
     me = await get_me(user=current_user, uow=uow)
-    response.headers["Cache-Control"] = "no-store"
     return MeResponse(
         id=me.user.id,
         nickname=me.user.nickname,
@@ -71,12 +69,10 @@ async def get_my_identity(
 )
 async def patch_me(
     request: UpdateMeRequest,
-    response: Response,
     current_user: Annotated[UserDTO, Depends(get_current_user)],
     rate_limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
 ) -> MeResponse:
-    response.headers["Cache-Control"] = "no-store"
     changes = ProfileChangesDTO(**request.model_dump(exclude_unset=True))
     me = await update_me(
         user=current_user, changes=changes, uow=uow, limiter=rate_limiter, now=datetime.now(UTC)

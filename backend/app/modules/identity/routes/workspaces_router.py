@@ -112,7 +112,6 @@ async def post_workspace(
         events=events,
         audit=audit,
     )
-    response.headers["Cache-Control"] = "no-store"
     response.headers["Location"] = f"{API_V1_PREFIX}{WORKSPACES_PATH}/{created.workspace.id}"
     return workspace_detail(created)
 
@@ -128,12 +127,10 @@ async def post_workspace(
     },
 )
 async def get_workspace_detail(
-    response: Response,
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
 ) -> WorkspaceDetailResponse:
     my_workspace = await get_workspace(access=access, uow=uow)
-    response.headers["Cache-Control"] = "no-store"
     return workspace_detail(my_workspace)
 
 
@@ -149,14 +146,12 @@ async def get_workspace_detail(
 )
 async def patch_workspace(
     request: UpdateWorkspaceRequest,
-    response: Response,
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
     audit: Annotated[AuditEvents, Depends(get_audit_events)],
 ) -> WorkspaceDetailResponse:
     changes = WorkspaceChangesDTO(**request.model_dump(exclude_unset=True))
     updated = await update_workspace(access=access, changes=changes, uow=uow, audit=audit)
-    response.headers["Cache-Control"] = "no-store"
     return workspace_detail(updated)
 
 
@@ -171,12 +166,10 @@ async def patch_workspace(
     },
 )
 async def get_workspace_members(
-    response: Response,
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
 ) -> WorkspaceMembersResponse:
     members = await list_members(access=access, uow=uow)
-    response.headers["Cache-Control"] = "no-store"
     return WorkspaceMembersResponse(
         items=[
             WorkspaceMemberResponse(
@@ -228,7 +221,6 @@ async def post_invite(
         public_base_url=public_base_url,
         now=datetime.now(UTC),
     )
-    response.headers["Cache-Control"] = "no-store"
     response.headers["Location"] = (
         f"{API_V1_PREFIX}{WORKSPACES_PATH}/{access.workspace_id}/invites/{created.invite.id}"
     )
@@ -246,12 +238,10 @@ async def post_invite(
     },
 )
 async def get_invites(
-    response: Response,
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
 ) -> InvitesResponse:
     invites = await list_invites(access=access, uow=uow, now=datetime.now(UTC))
-    response.headers["Cache-Control"] = "no-store"
     return InvitesResponse(items=[_invite(invite) for invite in invites])
 
 
@@ -270,12 +260,10 @@ async def get_invites(
 )
 async def delete_invite(
     invite_id: UUID,
-    response: Response,
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
     audit: Annotated[AuditEvents, Depends(get_audit_events)],
 ) -> None:
-    response.headers["Cache-Control"] = "no-store"
     await revoke_invite(
         access=access, invite_id=invite_id, uow=uow, audit=audit, now=datetime.now(UTC)
     )
@@ -295,12 +283,10 @@ async def delete_invite(
     },
 )
 async def quit_workspace(
-    response: Response,
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
     audit: Annotated[AuditEvents, Depends(get_audit_events)],
 ) -> None:
-    response.headers["Cache-Control"] = "no-store"
     await leave_workspace(access=access, uow=uow, audit=audit, now=datetime.now(UTC))
 
 
@@ -320,12 +306,10 @@ async def quit_workspace(
 )
 async def delete_member(
     user_id: UUID,
-    response: Response,
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
     audit: Annotated[AuditEvents, Depends(get_audit_events)],
 ) -> None:
-    response.headers["Cache-Control"] = "no-store"
     await remove_member(access=access, user_id=user_id, uow=uow, audit=audit, now=datetime.now(UTC))
 
 
@@ -343,7 +327,6 @@ async def delete_member(
 )
 async def put_owner(
     request: TransferOwnershipRequest,
-    response: Response,
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
     audit: Annotated[AuditEvents, Depends(get_audit_events)],
@@ -351,7 +334,6 @@ async def put_owner(
     my_workspace = await transfer_ownership(
         access=access, new_owner_id=request.user_id, uow=uow, audit=audit
     )
-    response.headers["Cache-Control"] = "no-store"
     return workspace_detail(my_workspace)
 
 
@@ -369,10 +351,8 @@ async def put_owner(
     },
 )
 async def remove_workspace(
-    response: Response,
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
     audit: Annotated[AuditEvents, Depends(get_audit_events)],
 ) -> None:
-    response.headers["Cache-Control"] = "no-store"
     await delete_workspace(access=access, uow=uow, audit=audit)

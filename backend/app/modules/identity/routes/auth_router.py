@@ -79,7 +79,6 @@ async def do_login(
     settings: Annotated[Settings, Depends(get_settings)],
     service: Annotated[PasswordLoginService, Depends(get_password_login_service)],
 ) -> None:
-    response.headers["Cache-Control"] = "no-store"
     token = request.cookies.get(settings.session.cookie_name)
     client_ip = request.client.host if request.client else None
     login = LoginDTO(
@@ -123,11 +122,9 @@ async def do_logout(
 async def register(
     body: RegisterRequest,
     request: Request,
-    response: Response,
     service: Annotated[RegistrationService, Depends(get_registration_service)],
 ) -> None:
     client_ip = request.client.host if request.client else None
-    response.headers["Cache-Control"] = "no-store"
     await service.register(
         RegistrationDTO(
             email=body.email,
@@ -152,12 +149,10 @@ async def register(
 )
 async def confirm_email_address(
     body: ConfirmEmailRequest,
-    response: Response,
     tokens: Annotated[OneTimeTokenStore, Depends(get_one_time_token_store)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
     events: Annotated[SecurityEvents, Depends(get_security_events)],
 ) -> None:
-    response.headers["Cache-Control"] = "no-store"
     await confirm_email(token=body.token, tokens=tokens, uow=uow, events=events)
 
 
@@ -175,13 +170,11 @@ async def confirm_email_address(
 async def resend_confirmation_email(
     body: ResendConfirmationRequest,
     request: Request,
-    response: Response,
     uow: Annotated[UnitOfWork, Depends(get_uow)],
     limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
     secret: Annotated[bytes, Depends(get_secret)],
     events: Annotated[SecurityEvents, Depends(get_security_events)],
 ) -> None:
-    response.headers["Cache-Control"] = "no-store"
     client_ip = request.client.host if request.client else None
     await resend_confirmation(
         request=ResendConfirmationDTO(email=body.email, client_ip=client_ip),
@@ -206,13 +199,11 @@ async def resend_confirmation_email(
 async def request_to_reset_password(
     body: PasswordForgotRequest,
     request: Request,
-    response: Response,
     uow: Annotated[UnitOfWork, Depends(get_uow)],
     limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
     events: Annotated[SecurityEvents, Depends(get_security_events)],
     secret: Annotated[bytes, Depends(get_secret)],
 ) -> None:
-    response.headers["Cache-Control"] = "no-store"
     client_ip = request.client.host if request.client else None
     reset_request = PasswordResetRequestDTO(email=body.email, client_ip=client_ip)
     await request_password_reset(
@@ -240,10 +231,8 @@ async def request_to_reset_password(
 )
 async def do_reset_password(
     body: PasswordResetRequest,
-    response: Response,
     service: Annotated[PasswordResetService, Depends(get_password_reset_service)],
 ) -> None:
-    response.headers["Cache-Control"] = "no-store"
     password_reset = PasswordResetDTO(token=body.token, password=body.password)
     await service.reset(password_reset)
 
@@ -278,7 +267,6 @@ async def do_change_password(
     settings: Annotated[Settings, Depends(get_settings)],
     service: Annotated[PasswordChangeService, Depends(get_password_change_service)],
 ) -> None:
-    response.headers["Cache-Control"] = "no-store"
     password_change = PasswordChangeDTO(current=body.current_password, new=body.new_password)
     new_token = await service.change(current_user, password_change)
     set_session_cookie(response, settings, new_token)
