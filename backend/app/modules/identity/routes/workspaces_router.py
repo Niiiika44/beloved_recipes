@@ -61,6 +61,9 @@ router = APIRouter(
     responses={
         401: {"description": "Missing, expired or invalid session"},
         403: {"description": "Nickname is not set yet"},
+        429: {
+            "description": "Too many requests from this user or in this workspace; see Retry-After"
+        },
     },
 )
 
@@ -85,7 +88,10 @@ def _invite(invite: InviteDTO) -> InviteResponse:
         201: {"description": "Workspace is created; Location points to it"},
         409: {"description": "The user already belongs to a workspace"},
         422: {"description": "Invalid request body or workspace name"},
-        429: {"description": "Too many workspaces created; see Retry-After"},
+        429: {
+            "description": "Too many workspaces created, or too many requests from this user;"
+            " see Retry-After"
+        },
         503: {"description": "Session store or rate limiter is unavailable"},
     },
 )
@@ -118,7 +124,7 @@ async def post_workspace(
     responses={
         404: {"description": "No such workspace, or the user is not its member"},
         422: {"description": "Workspace id is not a UUID"},
-        503: {"description": "Session store is unavailable"},
+        503: {"description": "Session store or rate limiter is unavailable"},
     },
 )
 async def get_workspace_detail(
@@ -138,7 +144,7 @@ async def get_workspace_detail(
     responses={
         404: {"description": "No such workspace, or the user is not its member"},
         422: {"description": "Invalid workspace id, request body or workspace name"},
-        503: {"description": "Session store is unavailable"},
+        503: {"description": "Session store or rate limiter is unavailable"},
     },
 )
 async def patch_workspace(
@@ -161,7 +167,7 @@ async def patch_workspace(
     responses={
         404: {"description": "No such workspace, or the user is not its member"},
         422: {"description": "Workspace id is not a UUID"},
-        503: {"description": "Session store is unavailable"},
+        503: {"description": "Session store or rate limiter is unavailable"},
     },
 )
 async def get_workspace_members(
@@ -196,7 +202,10 @@ async def get_workspace_members(
         404: {"description": "No such workspace, or the user is not its member"},
         409: {"description": "Quota of members or active invites is exhausted (quota-exceeded)"},
         422: {"description": "Invalid workspace id or request body"},
-        429: {"description": "Too many invites created in this workspace today; see Retry-After"},
+        429: {
+            "description": "Too many invites created in this workspace today, or too many requests"
+            " from this user or in this workspace; see Retry-After"
+        },
         503: {"description": "Session store or rate limiter is unavailable"},
     },
 )
@@ -233,7 +242,7 @@ async def post_invite(
     responses={
         404: {"description": "No such workspace, or the user is not its member"},
         422: {"description": "Workspace id is not a UUID"},
-        503: {"description": "Session store is unavailable"},
+        503: {"description": "Session store or rate limiter is unavailable"},
     },
 )
 async def get_invites(
@@ -256,7 +265,7 @@ async def get_invites(
         404: {"description": "No such workspace or invite, or the user is not a member"},
         409: {"description": "Invite has already been used (invite-used)"},
         422: {"description": "Workspace id or invite id is not a UUID"},
-        503: {"description": "Session store is unavailable"},
+        503: {"description": "Session store or rate limiter is unavailable"},
     },
 )
 async def delete_invite(
@@ -282,7 +291,7 @@ async def delete_invite(
         404: {"description": "No such workspace, or the user is not its member"},
         409: {"description": "The owner cannot leave the workspace (owner-cannot-leave)"},
         422: {"description": "Workspace id is not a UUID"},
-        503: {"description": "Session store is unavailable"},
+        503: {"description": "Session store or rate limiter is unavailable"},
     },
 )
 async def quit_workspace(
@@ -306,7 +315,7 @@ async def quit_workspace(
         404: {"description": "No such workspace, or no such member in it (member-not-found)"},
         409: {"description": "The owner cannot remove themselves (owner-cannot-leave)"},
         422: {"description": "Workspace id or user id is not a UUID"},
-        503: {"description": "Session store is unavailable"},
+        503: {"description": "Session store or rate limiter is unavailable"},
     },
 )
 async def delete_member(
@@ -329,7 +338,7 @@ async def delete_member(
         403: {"description": "Not the owner (workspace-owner-only), or nickname is not set yet"},
         404: {"description": "No such workspace, or no such member in it (member-not-found)"},
         422: {"description": "Invalid workspace id or request body"},
-        503: {"description": "Session store is unavailable"},
+        503: {"description": "Session store or rate limiter is unavailable"},
     },
 )
 async def put_owner(
@@ -356,7 +365,7 @@ async def put_owner(
         403: {"description": "Not the owner (workspace-owner-only), or nickname is not set yet"},
         404: {"description": "No such workspace, or the user is not its member"},
         422: {"description": "Workspace id is not a UUID"},
-        503: {"description": "Session store is unavailable"},
+        503: {"description": "Session store or rate limiter is unavailable"},
     },
 )
 async def remove_workspace(

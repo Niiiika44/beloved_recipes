@@ -27,7 +27,10 @@ router = APIRouter(
     "/me",
     response_model=MeResponse,
     summary="Get the current user",
-    responses={503: {"description": "Session store is unavailable"}},
+    responses={
+        429: {"description": "Too many requests from this user; see Retry-After"},
+        503: {"description": "Session store or rate limiter is unavailable"},
+    },
 )
 async def get_my_identity(
     response: Response,
@@ -59,7 +62,10 @@ async def get_my_identity(
     responses={
         409: {"description": "Nickname is already taken"},
         422: {"description": "Invalid request body or nickname"},
-        429: {"description": "Too many nickname changes; see Retry-After"},
+        429: {
+            "description": "Too many nickname changes, or too many requests from this user;"
+            " see Retry-After"
+        },
         503: {"description": "Session store or rate limiter is unavailable"},
     },
 )

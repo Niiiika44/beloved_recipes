@@ -16,6 +16,7 @@ from app.modules.identity.routes.dependencies import (
     get_security_events,
     get_session_store,
     get_uow,
+    limit_token_ip,
 )
 from app.modules.identity.routes.schemas.email_confirmation import (
     ConfirmEmailRequest,
@@ -144,8 +145,10 @@ async def register(
     summary="Confirm the email with the token from the link",
     responses={
         422: {"description": "Token is invalid, expired or already used"},
+        429: {"description": "Too many token attempts from this IP; see Retry-After"},
         503: {"description": "Token store or database is unavailable"},
     },
+    dependencies=[Depends(limit_token_ip)],
 )
 async def confirm_email_address(
     body: ConfirmEmailRequest,
@@ -230,8 +233,10 @@ async def request_to_reset_password(
                 "a weak password leaves the token usable"
             )
         },
+        429: {"description": "Too many token attempts from this IP; see Retry-After"},
         503: {"description": "Token store or database is unavailable"},
     },
+    dependencies=[Depends(limit_token_ip)],
 )
 async def do_reset_password(
     body: PasswordResetRequest,
@@ -259,7 +264,10 @@ async def do_reset_password(
             "description": "The account has no password yet; use the reset link (password-not-set)"
         },
         422: {"description": "The new password is weak or breached, or malformed request body"},
-        429: {"description": "Too many password change attempts; see Retry-After"},
+        429: {
+            "description": "Too many password change attempts, or too many requests from this user;"
+            " see Retry-After"
+        },
         503: {"description": "Rate limiter, database or session store is unavailable"},
     },
 )

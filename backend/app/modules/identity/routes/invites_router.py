@@ -81,7 +81,10 @@ async def post_invite_preview(
             "description": "Invite is expired or revoked (invite-expired, invite-revoked),"
             " or the request body is invalid"
         },
-        429: {"description": "Too many invite attempts from this address; see Retry-After"},
+        429: {
+            "description": "Too many invite attempts from this address, or too many requests"
+            " from this user; see Retry-After"
+        },
         503: {"description": "Session store, rate limiter or database is unavailable"},
     },
 )

@@ -60,6 +60,10 @@ from app.modules.identity.domain.limits import (
     REGISTRATION_IP_LIMIT,
     RESEND_CONFIRMATION_EMAIL_LIMIT,
     RESEND_CONFIRMATION_IP_LIMIT,
+    TOKEN_IP_LIMIT,
+    USER_READS_LIMIT,
+    USER_WRITES_LIMIT,
+    WORKSPACE_ACTIONS_LIMIT,
     WORKSPACE_CREATE_LIMIT,
 )
 from app.modules.identity.domain.mail import (
@@ -305,6 +309,22 @@ def test_email_fingerprint_cannot_be_matched_against_plain_sha256() -> None:
     assert fingerprint != hashlib.sha256(b"anna@example.org").hexdigest()
     assert "anna" not in fingerprint
     assert len(fingerprint) == 64
+
+
+def test_user_reads_limit_is_six_hundred_per_minute() -> None:
+    assert RateLimit(limit=600, window=timedelta(minutes=1)) == USER_READS_LIMIT
+
+
+def test_user_writes_limit_is_one_hundred_twenty_per_minute() -> None:
+    assert RateLimit(limit=120, window=timedelta(minutes=1)) == USER_WRITES_LIMIT
+
+
+def test_workspace_actions_limit_is_twelve_hundred_per_minute() -> None:
+    assert RateLimit(limit=1200, window=timedelta(minutes=1)) == WORKSPACE_ACTIONS_LIMIT
+
+
+def test_token_ip_limit_is_thirty_per_minute() -> None:
+    assert RateLimit(limit=30, window=timedelta(minutes=1)) == TOKEN_IP_LIMIT
 
 
 def test_rate_limit_is_immutable() -> None:

@@ -25,7 +25,10 @@ router = APIRouter(
     summary="Check whether a nickname can be taken",
     responses={
         422: {"description": "Query parameter nickname is missing"},
-        429: {"description": "Too many nickname checks; see Retry-After"},
+        429: {
+            "description": "Too many nickname checks, or too many requests from this user;"
+            " see Retry-After"
+        },
         503: {"description": "Session store or rate limiter is unavailable"},
     },
 )

@@ -35,7 +35,14 @@ from app.modules.identity.service.ports.security_events import SecurityEvents
 from app.modules.identity.service.ports.session_store import SessionStore
 from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 from app.modules.identity.service.registration import RegistrationService
+from app.modules.identity.service.request_limits import (
+    limit_token_attempt,
+    limit_user_request,
+    limit_workspace_action,
+)
 from app.modules.identity.service.workspace_access import resolve_access
+
+READ_METHODS = ("GET", "HEAD")
 
 
 def get_session_store(
@@ -80,10 +87,13 @@ async def get_current_user(
     settings: Annotated[Settings, Depends(get_settings)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
     store: Annotated[SessionStore, Depends(get_session_store)],
+    limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
+    events: Annotated[SecurityEvents, Depends(get_security_events)],
 ) -> UserDTO:
     token = request.cookies.get(settings.session.cookie_name)
     user = await authenticate(token=token, store=store, uow=uow)
     request.state.user_id = user.id
+    await limit_user_request(user.id, request.method in READ_METHODS, limiter, events)
     return user
 
 
@@ -101,9 +111,12 @@ async def require_workspace_member(
     request: Request,
     user: Annotated[UserDTO, Depends(require_nickname)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
+    limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
+    events: Annotated[SecurityEvents, Depends(get_security_events)],
 ) -> WorkspaceAccessDTO:
     access = await resolve_access(user, workspace_id, uow)
     request.state.workspace_id = access.workspace_id
+    await limit_workspace_action(workspace_id, limiter, events)
     return access
 
 
@@ -135,6 +148,15 @@ def get_public_base_url(settings: Annotated[Settings, Depends(get_settings)]) ->
 
 def get_secret(settings: Annotated[Settings, Depends(get_settings)]) -> bytes:
     return settings.security.secret_key.get_secret_value().encode()
+
+
+async def limit_token_ip(
+    request: Request,
+    limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
+    events: Annotated[SecurityEvents, Depends(get_security_events)],
+) -> None:
+    client_ip = request.client.host if request.client else None
+    await limit_token_attempt(client_ip, limiter, events)
 
 
 def get_registration_service(
