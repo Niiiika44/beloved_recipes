@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from types import TracebackType
 from typing import Self
 
+from app.core.limits import RateLimit
 from app.modules.identity.domain.enums import (
     EmailPurpose,
     IdentityProvider,
@@ -13,7 +14,6 @@ from app.modules.identity.domain.enums import (
     WorkspaceRole,
     WorkspaceTheme,
 )
-from app.modules.identity.domain.limits import RateLimit
 from app.modules.identity.service.dto import (
     EmailJobDTO,
     InviteAuthorDTO,

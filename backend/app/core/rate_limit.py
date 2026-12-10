@@ -6,10 +6,14 @@ from redis.asyncio import ConnectionError as RedisConnectionError
 from redis.asyncio import Redis
 from redis.asyncio import TimeoutError as RedisTimeoutError
 
-from app.modules.identity.domain.limits import RateLimit
-from app.modules.identity.infrastructure.exceptions import RateLimiterUnavailableError
+from app.core.exceptions import DependencyUnavailableError
+from app.core.limits import RateLimit
 
 KEY_PREFIX = "rate_limit:"
+
+
+class RateLimiterUnavailableError(DependencyUnavailableError):
+    pass
 
 
 class RedisRateLimiter:

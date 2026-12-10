@@ -11,10 +11,9 @@ from redis.backoff import NoBackoff
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.core.exceptions import DependencyUnavailableError
+from app.core.limits import RateLimit
+from app.core.rate_limit import RateLimiterUnavailableError, RedisRateLimiter
 from app.core.redis import close_redis, get_redis
-from app.modules.identity.domain.limits import RateLimit
-from app.modules.identity.infrastructure.exceptions import RateLimiterUnavailableError
-from app.modules.identity.infrastructure.redis_rate_limiter import RedisRateLimiter
 from app.modules.identity.service.ports.rate_limiter import RateLimiter
 
 THREE_PER_MINUTE = RateLimit(limit=3, window=timedelta(minutes=1))

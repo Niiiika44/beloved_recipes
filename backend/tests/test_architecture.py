@@ -28,6 +28,7 @@ SERVICE_FORBIDDEN = (
     "app.core.redis",
 )
 INFRASTRUCTURE_FORBIDDEN = ("fastapi", "starlette")
+DOMAIN_ALLOWED_CORE = ("app.core.exceptions", "app.core.limits")
 
 
 def _module_name(path: Path) -> str:
@@ -74,7 +75,7 @@ def _violations(files: Iterable[Path], forbidden: Iterable[str]) -> dict[str, li
 
 
 @pytest.mark.parametrize("module", MODULE_NAMES)
-def test_domain_imports_only_stdlib_and_core_exceptions(module: str) -> None:
+def test_domain_imports_only_stdlib_and_pure_core(module: str) -> None:
     own_domain = f"app.modules.{module}.domain"
     found: dict[str, list[str]] = {}
     for path in _layer_files(module, "domain"):
@@ -82,7 +83,7 @@ def test_domain_imports_only_stdlib_and_core_exceptions(module: str) -> None:
             name
             for name in _imported_names(path)
             if name.split(".")[0] not in sys.stdlib_module_names
-            and not _matches(name, ("app.core.exceptions", own_domain))
+            and not _matches(name, (*DOMAIN_ALLOWED_CORE, own_domain))
         )
         if bad:
             found[str(path.relative_to(BACKEND))] = bad

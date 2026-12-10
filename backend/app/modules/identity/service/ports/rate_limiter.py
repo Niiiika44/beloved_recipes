@@ -1,6 +1,6 @@
 from typing import Protocol
 
-from app.modules.identity.domain.limits import RateLimit
+from app.core.limits import RateLimit
 
 
 class RateLimiter(Protocol):

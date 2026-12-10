@@ -19,6 +19,7 @@ from app.core.exceptions import (
     PermissionDeniedError,
     QuotaExceededError,
 )
+from app.core.limits import RateLimit
 from app.modules.identity.domain.emails import email_fingerprint
 from app.modules.identity.domain.enums import InviteStatus, LoginMethod, TokenPurpose
 from app.modules.identity.domain.exceptions import (
@@ -60,7 +61,6 @@ from app.modules.identity.domain.limits import (
     RESEND_CONFIRMATION_EMAIL_LIMIT,
     RESEND_CONFIRMATION_IP_LIMIT,
     WORKSPACE_CREATE_LIMIT,
-    RateLimit,
 )
 from app.modules.identity.domain.mail import (
     EMAIL_CONFIRM_TOKEN_TTL,

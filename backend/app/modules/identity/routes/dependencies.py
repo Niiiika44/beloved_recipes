@@ -8,11 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings, get_settings
 from app.core.db import get_session_factory
+from app.core.rate_limit import RedisRateLimiter
 from app.core.redis import get_redis
 from app.modules.identity.infrastructure.pwned_passwords_checker import PwnedPasswordsChecker
 from app.modules.identity.infrastructure.redis_login_state_store import RedisLoginStateStore
 from app.modules.identity.infrastructure.redis_one_time_token_store import RedisOneTimeTokenStore
-from app.modules.identity.infrastructure.redis_rate_limiter import RedisRateLimiter
 from app.modules.identity.infrastructure.redis_session_store import RedisSessionStore
 from app.modules.identity.infrastructure.structlog_audit_events import StructlogAuditEvents
 from app.modules.identity.infrastructure.structlog_security_events import StructlogSecurityEvents

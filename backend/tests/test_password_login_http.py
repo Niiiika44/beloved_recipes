@@ -21,10 +21,10 @@ from sqlalchemy.pool import QueuePool
 
 from app.core.config import get_settings
 from app.core.db import get_engine, get_session_factory
+from app.core.rate_limit import RedisRateLimiter
 from app.core.redis import get_redis
 from app.modules.identity.domain.emails import email_fingerprint
 from app.modules.identity.infrastructure.models import PasswordCredential, User
-from app.modules.identity.infrastructure.redis_rate_limiter import RedisRateLimiter
 from app.modules.identity.infrastructure.redis_session_store import RedisSessionStore
 from app.modules.identity.routes.dependencies import (
     get_password_hasher,

@@ -14,10 +14,10 @@ from sqlalchemy import func, select, text
 
 from app.core.config import get_settings
 from app.core.db import get_session_factory
+from app.core.rate_limit import RedisRateLimiter
 from app.core.redis import get_redis
 from app.modules.identity.domain.enums import WorkspaceRole
 from app.modules.identity.infrastructure.models import Membership, User, Workspace
-from app.modules.identity.infrastructure.redis_rate_limiter import RedisRateLimiter
 from app.modules.identity.infrastructure.redis_session_store import RedisSessionStore
 from app.modules.identity.routes.dependencies import get_rate_limiter
 
