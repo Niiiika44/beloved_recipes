@@ -9,6 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from app.core.db import dispose_engine, get_engine, get_session_factory
+from app.core.exceptions import IdempotencyInProgressError
+from app.core.idempotency import IdempotencyClaim
+from app.core.idempotency_models import IdempotencyKey
+from app.core.idempotency_store import claim
 from app.modules.identity.domain.enums import WorkspaceRole, WorkspaceTheme
 from app.modules.identity.infrastructure.models import Invite, Membership, User, Workspace
 from app.modules.identity.infrastructure.uow import SqlAlchemyUnitOfWork
@@ -247,3 +251,95 @@ async def test_invite_is_written_in_the_transaction_of_the_workspace_lock(
     assert locked is True
     assert (active, members) == (1, 1)
     assert await _count(factory, Invite) == 0
+
+
+def _keyed(
+    factory: async_sessionmaker[AsyncSession], user_id: uuid.UUID, calls: list[str]
+) -> SqlAlchemyUnitOfWork:
+    return SqlAlchemyUnitOfWork(
+        factory,
+        idempotency=IdempotencyClaim(user_id=user_id, key="key-1", fingerprint=b"f" * 32),
+        on_claimed=lambda: calls.append("claimed"),
+    )
+
+
+async def _create_workspace(uow: SqlAlchemyUnitOfWork, name: str = "Дом") -> None:
+    async with uow:
+        await uow.workspaces.create(name, WorkspaceTheme.LIGHT)
+        await uow.commit()
+
+
+async def test_key_is_written_with_the_changes_in_one_commit(
+    factory: async_sessionmaker[AsyncSession], user_id: uuid.UUID
+) -> None:
+    calls: list[str] = []
+
+    await _create_workspace(_keyed(factory, user_id, calls))
+
+    assert await _count(factory, Workspace) == 1
+    assert await _count(factory, IdempotencyKey) == 1
+    assert calls == ["claimed"]
+
+
+async def test_taken_key_rolls_the_changes_back(
+    factory: async_sessionmaker[AsyncSession], user_id: uuid.UUID
+) -> None:
+    async with factory() as session:
+        await claim(session, IdempotencyClaim(user_id=user_id, key="key-1", fingerprint=b"o" * 32))
+        await session.commit()
+    calls: list[str] = []
+
+    with pytest.raises(IdempotencyInProgressError) as caught:
+        await _create_workspace(_keyed(factory, user_id, calls))
+
+    assert caught.value.retry_after_seconds == 1
+    assert await _count(factory, Workspace) == 0
+    assert calls == []
+
+
+async def test_key_is_written_once_per_unit_of_work(
+    factory: async_sessionmaker[AsyncSession], user_id: uuid.UUID
+) -> None:
+    calls: list[str] = []
+    uow = _keyed(factory, user_id, calls)
+
+    await _create_workspace(uow, "Дом")
+    await _create_workspace(uow, "Кухня")
+
+    assert await _count(factory, Workspace) == 2
+    assert await _count(factory, IdempotencyKey) == 1
+    assert calls == ["claimed"]
+
+
+async def test_failed_commit_leaves_no_key_and_no_callback(
+    factory: async_sessionmaker[AsyncSession],
+    user_id: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+    uow = _keyed(factory, user_id, calls)
+
+    async def broken() -> None:
+        raise RuntimeError("commit failed")
+
+    async def create_with_a_broken_commit() -> None:
+        async with uow:
+            await uow.workspaces.create("Дом", WorkspaceTheme.LIGHT)
+            monkeypatch.setattr(uow._session, "commit", broken)
+            await uow.commit()
+
+    with pytest.raises(RuntimeError):
+        await create_with_a_broken_commit()
+
+    assert calls == []
+    assert await _count(factory, IdempotencyKey) == 0
+    assert await _count(factory, Workspace) == 0
+
+
+async def test_unit_of_work_without_a_key_writes_none(
+    factory: async_sessionmaker[AsyncSession], user_id: uuid.UUID
+) -> None:
+    await _create_workspace(SqlAlchemyUnitOfWork(factory))
+
+    assert await _count(factory, Workspace) == 1
+    assert await _count(factory, IdempotencyKey) == 0

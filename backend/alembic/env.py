@@ -13,6 +13,7 @@ from alembic.script import ScriptDirectory
 from app.core.config import get_settings
 from app.core.models import Base
 import app.modules.identity.infrastructure.models  # noqa: F401
+import app.core.idempotency_models  # noqa: F401
 
 settings = get_settings()
 

@@ -6,8 +6,10 @@ from fastapi import Depends, Request
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.api.idempotency import CLAIM_STATE, make_idempotency_dependency
 from app.core.config import Settings, get_settings
 from app.core.db import get_session_factory
+from app.core.idempotency import IdempotencyClaim
 from app.core.rate_limit import RedisRateLimiter
 from app.core.redis import get_redis
 from app.modules.identity.infrastructure.pwned_passwords_checker import PwnedPasswordsChecker
@@ -95,6 +97,27 @@ async def get_current_user(
     request.state.user_id = user.id
     await limit_user_request(user.id, request.method in READ_METHODS, limiter, events)
     return user
+
+
+async def get_current_user_id(user: Annotated[UserDTO, Depends(get_current_user)]) -> UUID:
+    return user.id
+
+
+idempotency_claim = make_idempotency_dependency(get_current_user_id)
+
+
+def get_idempotent_uow(
+    request: Request,
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
+    claim: Annotated[IdempotencyClaim | None, Depends(idempotency_claim)],
+) -> UnitOfWork:
+    if claim is None:
+        return SqlAlchemyUnitOfWork(session_factory)
+
+    def remember_claim() -> None:
+        setattr(request.state, CLAIM_STATE, claim)
+
+    return SqlAlchemyUnitOfWork(session_factory, idempotency=claim, on_claimed=remember_claim)
 
 
 async def require_nickname(

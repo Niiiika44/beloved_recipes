@@ -60,3 +60,23 @@ class RateLimitedError(AppError):
     def __init__(self, message: str, retry_after_seconds: int):
         super().__init__(message)
         self.retry_after_seconds = retry_after_seconds
+
+
+class IdempotencyKeyInvalidError(InvalidInputError):
+    code = "idempotency_key_invalid"
+
+
+class IdempotencyKeyReusedError(InvalidInputError):
+    code = "idempotency_key_reused"
+
+
+class IdempotencyInProgressError(ConflictError):
+    code = "idempotency_key_in_progress"
+
+    def __init__(self, message: str, retry_after_seconds: int):
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
+
+class RequestAlreadyAppliedError(ConflictError):
+    code = "request_already_applied"

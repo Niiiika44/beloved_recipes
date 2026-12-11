@@ -248,3 +248,11 @@ def test_workspace_access_is_built_only_by_the_access_check() -> None:
 
 def test_access_check_is_where_workspace_access_is_built() -> None:
     assert _workspace_access_builders([ACCESS_CHECK]) != []
+
+
+@pytest.mark.parametrize("layer", ["core", "api"])
+def test_shared_layers_know_nothing_about_modules(layer: str) -> None:
+    files = sorted((BACKEND / "app" / layer).rglob("*.py"))
+
+    assert files
+    assert _violations(files, ("app.modules",)) == {}

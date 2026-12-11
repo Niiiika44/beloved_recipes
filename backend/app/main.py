@@ -8,6 +8,7 @@ from fastapi import APIRouter, FastAPI
 from app.api.body_limit import BodyLimitMiddleware
 from app.api.exceptions import register_exception_handlers
 from app.api.health import router as health_router
+from app.api.idempotency_middleware import save_idempotent_response
 from app.api.paths import API_V1_PREFIX, GOOGLE_CALLBACK_PATH
 from app.api.security_headers import security_headers
 from app.core.config import get_settings
@@ -68,6 +69,7 @@ def create_app() -> FastAPI:
         openapi_url=None if settings.app.is_prod else "/openapi.json",
     )
     register_exception_handlers(app)
+    app.middleware("http")(save_idempotent_response)
     app.add_middleware(BodyLimitMiddleware)
     app.middleware("http")(security_headers)
     app.middleware("http")(request_context)

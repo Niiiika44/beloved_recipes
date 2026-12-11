@@ -4,9 +4,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Response, status
 
+from app.api.idempotency import with_idempotency, withhold_response_body
 from app.api.paths import API_V1_PREFIX, WORKSPACES_PATH
 from app.modules.identity.routes.dependencies import (
     get_audit_events,
+    get_idempotent_uow,
     get_public_base_url,
     get_rate_limiter,
     get_security_events,
@@ -84,22 +86,24 @@ def _invite(invite: InviteDTO) -> InviteResponse:
     status_code=status.HTTP_201_CREATED,
     response_model=WorkspaceDetailResponse,
     summary="Create a workspace and become its owner",
-    responses={
-        201: {"description": "Workspace is created; Location points to it"},
-        409: {"description": "The user already belongs to a workspace"},
-        422: {"description": "Invalid request body or workspace name"},
-        429: {
-            "description": "Too many workspaces created, or too many requests from this user;"
-            " see Retry-After"
-        },
-        503: {"description": "Session store or rate limiter is unavailable"},
-    },
+    responses=with_idempotency(
+        {
+            201: {"description": "Workspace is created; Location points to it"},
+            409: {"description": "The user already belongs to a workspace"},
+            422: {"description": "Invalid request body or workspace name"},
+            429: {
+                "description": "Too many workspaces created, or too many requests from this user;"
+                " see Retry-After"
+            },
+            503: {"description": "Session store or rate limiter is unavailable"},
+        }
+    ),
 )
 async def post_workspace(
     request: CreateWorkspaceRequest,
     response: Response,
     current_user: Annotated[UserDTO, Depends(require_nickname)],
-    uow: Annotated[UnitOfWork, Depends(get_uow)],
+    uow: Annotated[UnitOfWork, Depends(get_idempotent_uow)],
     rate_limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
     events: Annotated[SecurityEvents, Depends(get_security_events)],
     audit: Annotated[AuditEvents, Depends(get_audit_events)],
@@ -138,16 +142,18 @@ async def get_workspace_detail(
     "/{workspace_id}",
     response_model=WorkspaceDetailResponse,
     summary="Rename a workspace or change its theme",
-    responses={
-        404: {"description": "No such workspace, or the user is not its member"},
-        422: {"description": "Invalid workspace id, request body or workspace name"},
-        503: {"description": "Session store or rate limiter is unavailable"},
-    },
+    responses=with_idempotency(
+        {
+            404: {"description": "No such workspace, or the user is not its member"},
+            422: {"description": "Invalid workspace id, request body or workspace name"},
+            503: {"description": "Session store or rate limiter is unavailable"},
+        }
+    ),
 )
 async def patch_workspace(
     request: UpdateWorkspaceRequest,
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
-    uow: Annotated[UnitOfWork, Depends(get_uow)],
+    uow: Annotated[UnitOfWork, Depends(get_idempotent_uow)],
     audit: Annotated[AuditEvents, Depends(get_audit_events)],
 ) -> WorkspaceDetailResponse:
     changes = WorkspaceChangesDTO(**request.model_dump(exclude_unset=True))
@@ -190,22 +196,27 @@ async def get_workspace_members(
     status_code=status.HTTP_201_CREATED,
     response_model=CreatedInviteResponse,
     summary="Create a one-time invite link to the workspace",
-    responses={
-        201: {"description": "Invite is created; the link is shown only in this response"},
-        404: {"description": "No such workspace, or the user is not its member"},
-        409: {"description": "Quota of members or active invites is exhausted (quota-exceeded)"},
-        422: {"description": "Invalid workspace id or request body"},
-        429: {
-            "description": "Too many invites created in this workspace today, or too many requests"
-            " from this user or in this workspace; see Retry-After"
-        },
-        503: {"description": "Session store or rate limiter is unavailable"},
-    },
+    responses=with_idempotency(
+        {
+            201: {"description": "Invite is created; the link is shown only in this response"},
+            404: {"description": "No such workspace, or the user is not its member"},
+            409: {
+                "description": "Quota of members or active invites is exhausted (quota-exceeded)"
+            },
+            422: {"description": "Invalid workspace id or request body"},
+            429: {
+                "description": "Too many invites created in this workspace today, or too many"
+                " requests from this user or in this workspace; see Retry-After"
+            },
+            503: {"description": "Session store or rate limiter is unavailable"},
+        }
+    ),
+    dependencies=[Depends(withhold_response_body)],
 )
 async def post_invite(
     response: Response,
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
-    uow: Annotated[UnitOfWork, Depends(get_uow)],
+    uow: Annotated[UnitOfWork, Depends(get_idempotent_uow)],
     rate_limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
     events: Annotated[SecurityEvents, Depends(get_security_events)],
     audit: Annotated[AuditEvents, Depends(get_audit_events)],
@@ -250,18 +261,20 @@ async def get_invites(
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     summary="Revoke an invite so its link stops working",
-    responses={
-        204: {"description": "Invite is revoked, or was already revoked"},
-        404: {"description": "No such workspace or invite, or the user is not a member"},
-        409: {"description": "Invite has already been used (invite-used)"},
-        422: {"description": "Workspace id or invite id is not a UUID"},
-        503: {"description": "Session store or rate limiter is unavailable"},
-    },
+    responses=with_idempotency(
+        {
+            204: {"description": "Invite is revoked, or was already revoked"},
+            404: {"description": "No such workspace or invite, or the user is not a member"},
+            409: {"description": "Invite has already been used (invite-used)"},
+            422: {"description": "Workspace id or invite id is not a UUID"},
+            503: {"description": "Session store or rate limiter is unavailable"},
+        }
+    ),
 )
 async def delete_invite(
     invite_id: UUID,
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
-    uow: Annotated[UnitOfWork, Depends(get_uow)],
+    uow: Annotated[UnitOfWork, Depends(get_idempotent_uow)],
     audit: Annotated[AuditEvents, Depends(get_audit_events)],
 ) -> None:
     await revoke_invite(
@@ -274,17 +287,19 @@ async def delete_invite(
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     summary="Leave a workspace",
-    responses={
-        204: {"description": "The user has left; their active invites are revoked"},
-        404: {"description": "No such workspace, or the user is not its member"},
-        409: {"description": "The owner cannot leave the workspace (owner-cannot-leave)"},
-        422: {"description": "Workspace id is not a UUID"},
-        503: {"description": "Session store or rate limiter is unavailable"},
-    },
+    responses=with_idempotency(
+        {
+            204: {"description": "The user has left; their active invites are revoked"},
+            404: {"description": "No such workspace, or the user is not its member"},
+            409: {"description": "The owner cannot leave the workspace (owner-cannot-leave)"},
+            422: {"description": "Workspace id is not a UUID"},
+            503: {"description": "Session store or rate limiter is unavailable"},
+        }
+    ),
 )
 async def quit_workspace(
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
-    uow: Annotated[UnitOfWork, Depends(get_uow)],
+    uow: Annotated[UnitOfWork, Depends(get_idempotent_uow)],
     audit: Annotated[AuditEvents, Depends(get_audit_events)],
 ) -> None:
     await leave_workspace(access=access, uow=uow, audit=audit, now=datetime.now(UTC))
@@ -295,19 +310,23 @@ async def quit_workspace(
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     summary="Remove a member from the workspace",
-    responses={
-        204: {"description": "The member is removed; their active invites are revoked"},
-        403: {"description": "Not the owner (workspace-owner-only), or nickname is not set yet"},
-        404: {"description": "No such workspace, or no such member in it (member-not-found)"},
-        409: {"description": "The owner cannot remove themselves (owner-cannot-leave)"},
-        422: {"description": "Workspace id or user id is not a UUID"},
-        503: {"description": "Session store or rate limiter is unavailable"},
-    },
+    responses=with_idempotency(
+        {
+            204: {"description": "The member is removed; their active invites are revoked"},
+            403: {
+                "description": "Not the owner (workspace-owner-only), or nickname is not set yet"
+            },
+            404: {"description": "No such workspace, or no such member in it (member-not-found)"},
+            409: {"description": "The owner cannot remove themselves (owner-cannot-leave)"},
+            422: {"description": "Workspace id or user id is not a UUID"},
+            503: {"description": "Session store or rate limiter is unavailable"},
+        }
+    ),
 )
 async def delete_member(
     user_id: UUID,
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
-    uow: Annotated[UnitOfWork, Depends(get_uow)],
+    uow: Annotated[UnitOfWork, Depends(get_idempotent_uow)],
     audit: Annotated[AuditEvents, Depends(get_audit_events)],
 ) -> None:
     await remove_member(access=access, user_id=user_id, uow=uow, audit=audit, now=datetime.now(UTC))
@@ -317,18 +336,24 @@ async def delete_member(
     "/{workspace_id}/owner",
     response_model=WorkspaceDetailResponse,
     summary="Make another member the owner of the workspace",
-    responses={
-        200: {"description": "The member is the owner now; role shows the current user's new role"},
-        403: {"description": "Not the owner (workspace-owner-only), or nickname is not set yet"},
-        404: {"description": "No such workspace, or no such member in it (member-not-found)"},
-        422: {"description": "Invalid workspace id or request body"},
-        503: {"description": "Session store or rate limiter is unavailable"},
-    },
+    responses=with_idempotency(
+        {
+            200: {
+                "description": "The member is the owner now; role shows the current user's new role"
+            },
+            403: {
+                "description": "Not the owner (workspace-owner-only), or nickname is not set yet"
+            },
+            404: {"description": "No such workspace, or no such member in it (member-not-found)"},
+            422: {"description": "Invalid workspace id or request body"},
+            503: {"description": "Session store or rate limiter is unavailable"},
+        }
+    ),
 )
 async def put_owner(
     request: TransferOwnershipRequest,
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
-    uow: Annotated[UnitOfWork, Depends(get_uow)],
+    uow: Annotated[UnitOfWork, Depends(get_idempotent_uow)],
     audit: Annotated[AuditEvents, Depends(get_audit_events)],
 ) -> WorkspaceDetailResponse:
     my_workspace = await transfer_ownership(
@@ -342,17 +367,21 @@ async def put_owner(
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     summary="Delete the workspace",
-    responses={
-        204: {"description": "The workspace is deleted together with its members and invites"},
-        403: {"description": "Not the owner (workspace-owner-only), or nickname is not set yet"},
-        404: {"description": "No such workspace, or the user is not its member"},
-        422: {"description": "Workspace id is not a UUID"},
-        503: {"description": "Session store or rate limiter is unavailable"},
-    },
+    responses=with_idempotency(
+        {
+            204: {"description": "The workspace is deleted together with its members and invites"},
+            403: {
+                "description": "Not the owner (workspace-owner-only), or nickname is not set yet"
+            },
+            404: {"description": "No such workspace, or the user is not its member"},
+            422: {"description": "Workspace id is not a UUID"},
+            503: {"description": "Session store or rate limiter is unavailable"},
+        }
+    ),
 )
 async def remove_workspace(
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
-    uow: Annotated[UnitOfWork, Depends(get_uow)],
+    uow: Annotated[UnitOfWork, Depends(get_idempotent_uow)],
     audit: Annotated[AuditEvents, Depends(get_audit_events)],
 ) -> None:
     await delete_workspace(access=access, uow=uow, audit=audit)

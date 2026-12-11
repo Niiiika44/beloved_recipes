@@ -3,9 +3,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 
+from app.api.idempotency import with_idempotency
 from app.api.paths import INVITES_PATH
 from app.modules.identity.routes.dependencies import (
     get_audit_events,
+    get_idempotent_uow,
     get_rate_limiter,
     get_security_events,
     get_uow,
@@ -67,30 +69,32 @@ async def post_invite_preview(
     "/accept",
     response_model=WorkspaceDetailResponse,
     summary="Join the workspace an invite link leads to",
-    responses={
-        401: {"description": "Missing, expired or invalid session"},
-        403: {"description": "Nickname is not set yet"},
-        404: {"description": "Unknown or malformed invite token"},
-        409: {
-            "description": "Already in another workspace, invite already used, or no free seats"
-            " (already-in-workspace, invite-used, quota-exceeded)"
-        },
-        422: {
-            "description": "Invite is expired or revoked (invite-expired, invite-revoked),"
-            " or the request body is invalid"
-        },
-        429: {
-            "description": "Too many invite attempts from this address, or too many requests"
-            " from this user; see Retry-After"
-        },
-        503: {"description": "Session store, rate limiter or database is unavailable"},
-    },
+    responses=with_idempotency(
+        {
+            401: {"description": "Missing, expired or invalid session"},
+            403: {"description": "Nickname is not set yet"},
+            404: {"description": "Unknown or malformed invite token"},
+            409: {
+                "description": "Already in another workspace, invite already used, or no free seats"
+                " (already-in-workspace, invite-used, quota-exceeded)"
+            },
+            422: {
+                "description": "Invite is expired or revoked (invite-expired, invite-revoked),"
+                " or the request body is invalid"
+            },
+            429: {
+                "description": "Too many invite attempts from this address, or too many requests"
+                " from this user; see Retry-After"
+            },
+            503: {"description": "Session store, rate limiter or database is unavailable"},
+        }
+    ),
 )
 async def post_invite_accept(
     body: InviteTokenRequest,
     request: Request,
     current_user: Annotated[UserDTO, Depends(require_nickname)],
-    uow: Annotated[UnitOfWork, Depends(get_uow)],
+    uow: Annotated[UnitOfWork, Depends(get_idempotent_uow)],
     rate_limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
     audit: Annotated[AuditEvents, Depends(get_audit_events)],
     events: Annotated[SecurityEvents, Depends(get_security_events)],

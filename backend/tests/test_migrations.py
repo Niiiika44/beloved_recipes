@@ -31,6 +31,7 @@ EXPECTED_TABLES = {
     "released_nicknames",
     "password_credentials",
     "email_jobs",
+    "idempotency_keys",
 }
 REVISION_BEFORE_IDENTITIES = "0001"
 REVISION_BEFORE_NICKNAMES = "0002"
@@ -40,6 +41,7 @@ REVISION_BEFORE_CREDENTIALS_VERSION = "0005"
 REVISION_BEFORE_GOOGLE_LINKED = "0006"
 REVISION_BEFORE_OWNER_ROLE = "0007"
 REVISION_BEFORE_INVITE_EMAIL_DROP = "0008"
+REVISION_BEFORE_IDEMPOTENCY_KEYS = "0009"
 PASSWORD_HASH = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo"
 
 
@@ -1394,3 +1396,54 @@ async def test_every_foreign_key_to_workspaces_cascades() -> None:
 
     assert {"memberships", "invites"} <= {table for table, _, _ in keys}
     assert [key for key in keys if key[2] != "c"] == []
+
+
+async def test_idempotency_key_is_unique_per_user_and_found_by_expiry() -> None:
+    async with get_engine().connect() as connection:
+        key = await connection.scalar(
+            text(
+                "SELECT array_agg(a.attname::text ORDER BY k.ord) FROM pg_constraint c"
+                " CROSS JOIN unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)"
+                " JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum"
+                " WHERE c.conrelid = 'idempotency_keys'::regclass AND c.contype = 'p'"
+            )
+        )
+        cascade = await connection.scalar(
+            text(
+                "SELECT confdeltype::text FROM pg_constraint WHERE contype = 'f'"
+                " AND conrelid = 'idempotency_keys'::regclass AND confrelid = 'users'::regclass"
+            )
+        )
+        indexed = await connection.scalar(
+            text(
+                "SELECT count(*) FROM pg_indexes WHERE tablename = 'idempotency_keys'"
+                " AND indexdef LIKE '%(expires_at)'"
+            )
+        )
+
+    assert key == ["user_id", "key"]
+    assert cascade == "c"
+    assert indexed == 1
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_downgrade_drops_idempotency_keys_and_keeps_users() -> None:
+    async with get_engine().begin() as connection:
+        user_id = await _new_user(connection, "keeper@example.com")
+        await connection.execute(
+            text(
+                "INSERT INTO idempotency_keys (user_id, key, fingerprint, expires_at)"
+                " VALUES (:user, 'key-1', :fingerprint, now() + interval '1 day')"
+            ),
+            {"user": user_id, "fingerprint": b"f" * 32},
+        )
+
+    await _migrate(command.downgrade, REVISION_BEFORE_IDEMPOTENCY_KEYS)
+
+    async with get_engine().connect() as connection:
+        tables = await _tables(connection)
+        kept = await connection.scalar(
+            text("SELECT email FROM users WHERE id = :id"), {"id": user_id}
+        )
+    assert "idempotency_keys" not in tables
+    assert kept == "keeper@example.com"

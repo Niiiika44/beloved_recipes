@@ -3,7 +3,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
-from app.modules.identity.routes.dependencies import get_current_user, get_rate_limiter, get_uow
+from app.api.idempotency import with_idempotency
+from app.modules.identity.routes.dependencies import (
+    get_current_user,
+    get_idempotent_uow,
+    get_rate_limiter,
+    get_uow,
+)
 from app.modules.identity.routes.schemas.profile import (
     MeResponse,
     UpdateMeRequest,
@@ -57,21 +63,23 @@ async def get_my_identity(
     "/me",
     response_model=MeResponse,
     summary="Edit the current user info",
-    responses={
-        409: {"description": "Nickname is already taken"},
-        422: {"description": "Invalid request body or nickname"},
-        429: {
-            "description": "Too many nickname changes, or too many requests from this user;"
-            " see Retry-After"
-        },
-        503: {"description": "Session store or rate limiter is unavailable"},
-    },
+    responses=with_idempotency(
+        {
+            409: {"description": "Nickname is already taken"},
+            422: {"description": "Invalid request body or nickname"},
+            429: {
+                "description": "Too many nickname changes, or too many requests from this user;"
+                " see Retry-After"
+            },
+            503: {"description": "Session store or rate limiter is unavailable"},
+        }
+    ),
 )
 async def patch_me(
     request: UpdateMeRequest,
     current_user: Annotated[UserDTO, Depends(get_current_user)],
     rate_limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
-    uow: Annotated[UnitOfWork, Depends(get_uow)],
+    uow: Annotated[UnitOfWork, Depends(get_idempotent_uow)],
 ) -> MeResponse:
     changes = ProfileChangesDTO(**request.model_dump(exclude_unset=True))
     me = await update_me(

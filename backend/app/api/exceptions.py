@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.idempotency import REPLAYED_MARK_HEADER, IdempotentReplayError
 from app.api.schemas import AUTHENTICATE_HEADER, BLANK_TYPE, PROBLEM_TYPE_PATH, ProblemDetail
 from app.core.context import get_request_id
 from app.core.exceptions import (
@@ -16,6 +17,7 @@ from app.core.exceptions import (
     ConflictError,
     DependencyUnavailableError,
     FieldError,
+    IdempotencyInProgressError,
     InvalidInputError,
     NotAuthenticatedError,
     NotFoundError,
@@ -78,7 +80,7 @@ def problem_type(code: str | None) -> str:
 
 def headers_for(error: AppError) -> Mapping[str, str] | None:
     headers = dict(spec_for(error).headers or {})
-    if isinstance(error, RateLimitedError):
+    if isinstance(error, RateLimitedError | IdempotencyInProgressError):
         headers["Retry-After"] = str(max(1, error.retry_after_seconds))
     return headers or None
 
@@ -224,8 +226,19 @@ async def handle_unexpected_error(request: Request, exc: Exception) -> Response:
     )
 
 
+async def handle_idempotent_replay(request: Request, exc: Exception) -> Response:
+    if not isinstance(exc, IdempotentReplayError):
+        raise ValueError("IdempotentReplayError expected")
+    return Response(
+        content=exc.body,
+        status_code=exc.status,
+        headers={**exc.headers, REPLAYED_MARK_HEADER: "true"},
+    )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AppError, handle_app_error)
+    app.add_exception_handler(IdempotentReplayError, handle_idempotent_replay)
     app.add_exception_handler(RequestValidationError, handle_validation_error)
     app.add_exception_handler(StarletteHTTPException, handle_http_exception)
     app.add_exception_handler(Exception, handle_unexpected_error)

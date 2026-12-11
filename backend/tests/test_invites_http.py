@@ -676,7 +676,6 @@ def test_openapi_documents_invite_revocation(app: FastAPI) -> None:
 
     assert operation["summary"]
     assert {"204", "401", "403", "404", "409", "422"} <= set(operation["responses"])
-    assert [parameter["name"] for parameter in operation["parameters"]] == [
-        "invite_id",
-        "workspace_id",
-    ]
+    assert [
+        parameter["name"] for parameter in operation["parameters"] if parameter["in"] == "path"
+    ] == ["invite_id", "workspace_id"]

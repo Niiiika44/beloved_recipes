@@ -1,5 +1,6 @@
 import asyncio
 import os
+import re
 import signal
 import sys
 import time
@@ -13,11 +14,12 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.db import dispose_engine, get_engine, get_session_factory
+from app.core.idempotency import IDEMPOTENCY_PURGE_BATCH
 from app.modules.identity.domain.enums import EmailJobStatus, EmailPurpose
 from app.modules.identity.infrastructure.models import EmailJob
 from app.modules.identity.infrastructure.repositories.email_jobs import SqlEmailJobRepository
 from app.modules.identity.infrastructure.repositories.users import SqlUserRepository
-from app.workers.mailer import _check_lease
+from app.workers.worker import _check_lease
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -51,7 +53,7 @@ async def _spawn(port: int, **env: str) -> asyncio.subprocess.Process:
     return await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
-        "app.workers.mailer",
+        "app.workers.worker",
         cwd=BACKEND,
         env={
             **os.environ,
@@ -128,8 +130,8 @@ async def test_worker_sends_queued_letters_and_stops_cleanly(
     assert emptied
     assert len(stub.messages) == 2
     assert code == 0
-    assert "mailer.started" in output
-    assert "mailer.stopped" in output
+    assert "worker.started" in output
+    assert "worker.stopped" in output
     assert "Traceback" not in output
     assert "@example.org" not in output
 
@@ -146,7 +148,7 @@ async def test_idle_worker_stops_at_once_on_sigterm(
 
     assert code == 0
     assert time.monotonic() - started < 3
-    assert "mailer.stopped" in output
+    assert "worker.stopped" in output
 
 
 async def test_worker_refuses_to_start_with_a_short_lease(
@@ -173,7 +175,7 @@ async def test_worker_survives_an_unreachable_database(
     code, output = await _finish(process, signal.SIGTERM)
 
     assert alive
-    assert output.count("mailer.batch_failed") >= 2
+    assert output.count("worker.batch_failed") >= 2
     assert code == 0
 
 
@@ -196,7 +198,7 @@ async def test_worker_cleans_expired_rows_on_start(
 
     code, output = await _finish(process, signal.SIGTERM)
 
-    assert "mailer.cleanup_done" in output
+    assert "worker.cleanup_done" in output
     assert await _jobs(factory) == 1
     assert code == 0
 
@@ -234,6 +236,53 @@ async def test_worker_removes_old_invites_on_start(
 
     code, output = await _finish(process, signal.SIGTERM)
 
-    assert "mailer.cleanup_done" in output
+    assert "worker.cleanup_done" in output
     assert await _invites(factory) == 1
+    assert code == 0
+
+
+async def _idempotency_keys(
+    factory: async_sessionmaker[AsyncSession], prefix: str, count: int, expires: timedelta
+) -> None:
+    async with factory() as session:
+        user_id = await SqlUserRepository(session).create(
+            f"cook-{time.monotonic_ns()}@example.org", "Cook"
+        )
+        await session.execute(
+            text(
+                "INSERT INTO idempotency_keys (user_id, key, fingerprint, expires_at)"
+                " SELECT :user, :prefix || n, :fingerprint, now() + :expires"
+                " FROM generate_series(1, :count) AS n"
+            ),
+            {
+                "user": user_id,
+                "prefix": prefix,
+                "fingerprint": b"f" * 32,
+                "expires": expires,
+                "count": count,
+            },
+        )
+        await session.commit()
+
+
+async def _remaining_keys(factory: async_sessionmaker[AsyncSession]) -> list[str]:
+    async with factory() as session:
+        rows = await session.scalars(text("SELECT key FROM idempotency_keys ORDER BY key"))
+    return list(rows)
+
+
+async def test_worker_purges_expired_idempotency_keys_past_one_batch(
+    factory: async_sessionmaker[AsyncSession], smtp: tuple[StubSmtp, int]
+) -> None:
+    _, port = smtp
+    await _idempotency_keys(factory, "old-", IDEMPOTENCY_PURGE_BATCH + 1, timedelta(seconds=-1))
+    await _idempotency_keys(factory, "live-", 2, timedelta(minutes=1))
+    process = await _spawn(port)
+    await asyncio.sleep(3)
+
+    code, output = await _finish(process, signal.SIGTERM)
+
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", output)
+    assert f"idempotency_keys_removed={IDEMPOTENCY_PURGE_BATCH + 1}" in plain.split()
+    assert await _remaining_keys(factory) == ["live-1", "live-2"]
     assert code == 0

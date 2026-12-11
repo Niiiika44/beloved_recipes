@@ -6,8 +6,10 @@ from datetime import timedelta
 
 import structlog
 
+from app.core import idempotency_store
 from app.core.config import Settings, get_settings
 from app.core.db import dispose_engine, get_session_factory
+from app.core.idempotency import IDEMPOTENCY_PURGE_BATCH
 from app.core.logging import configure_logging
 from app.core.redis import close_redis, get_redis
 from app.modules.identity.infrastructure.redis_one_time_token_store import RedisOneTimeTokenStore
@@ -43,13 +45,25 @@ def _build_service(settings: Settings) -> MailDeliveryService:
     )
 
 
+async def _purge_idempotency_keys() -> int:
+    removed = 0
+    while True:
+        async with get_session_factory()() as session:
+            batch = await idempotency_store.purge_expired(session)
+            await session.commit()
+        removed += batch
+        if batch < IDEMPOTENCY_PURGE_BATCH:
+            return removed
+
+
 async def _cleanup() -> None:
     try:
         await purge_expired(SqlAlchemyUnitOfWork(get_session_factory()))
+        removed = await _purge_idempotency_keys()
     except Exception:
-        logger.exception("mailer.cleanup_failed")
+        logger.exception("worker.cleanup_failed")
     else:
-        logger.info("mailer.cleanup_done")
+        logger.info("worker.cleanup_done", idempotency_keys_removed=removed)
 
 
 async def _wait(stop: asyncio.Event, seconds: float) -> None:
@@ -68,7 +82,7 @@ async def run() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
 
-    logger.info("mailer.started")
+    logger.info("worker.started")
     last_cleanup: float | None = None
     try:
         while not stop.is_set():
@@ -79,14 +93,14 @@ async def run() -> None:
             try:
                 taken = await service.deliver_batch()
             except Exception:
-                logger.exception("mailer.batch_failed")
+                logger.exception("worker.batch_failed")
                 taken = 0
             if taken == 0:
                 await _wait(stop, settings.mail_worker.poll_interval_seconds)
     finally:
         await dispose_engine()
         await close_redis()
-        logger.info("mailer.stopped")
+        logger.info("worker.stopped")
 
 
 if __name__ == "__main__":
