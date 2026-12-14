@@ -1,4 +1,4 @@
-from app.modules.identity.domain.text import has_control_characters
+from app.core.text import has_control_characters
 
 NEXT_MAX_LENGTH = 2048
 DEFAULT_NEXT = "/"

@@ -28,7 +28,7 @@ SERVICE_FORBIDDEN = (
     "app.core.redis",
 )
 INFRASTRUCTURE_FORBIDDEN = ("fastapi", "starlette")
-DOMAIN_ALLOWED_CORE = ("app.core.exceptions", "app.core.limits")
+DOMAIN_ALLOWED_CORE = ("app.core.exceptions", "app.core.limits", "app.core.text")
 
 
 def _module_name(path: Path) -> str:

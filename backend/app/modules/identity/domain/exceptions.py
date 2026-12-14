@@ -9,7 +9,7 @@ from app.core.exceptions import (
     NotFoundError,
     PermissionDeniedError,
 )
-from app.modules.identity.domain.text import LineProblem
+from app.core.text import LineProblem
 
 NicknameProblem = Literal["too_short", "too_long", "bad_characters", "bad_dots", "reserved"]
 PasswordProblem = Literal["bad_characters", "blank", "too_short", "too_long", "breached"]

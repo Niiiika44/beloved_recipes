@@ -1,5 +1,5 @@
+from app.core.text import line_problem, normalize_line
 from app.modules.identity.domain.exceptions import InvalidWorkspaceNameError
-from app.modules.identity.domain.text import line_problem, normalize_line
 
 WORKSPACE_NAME_MAX_LENGTH = 100
 MEMBERS_PER_WORKSPACE = 10

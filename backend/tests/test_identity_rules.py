@@ -20,6 +20,7 @@ from app.core.exceptions import (
     QuotaExceededError,
 )
 from app.core.limits import RateLimit
+from app.core.text import LineProblem, line_problem, normalize_line
 from app.modules.identity.domain.emails import email_fingerprint
 from app.modules.identity.domain.enums import InviteStatus, LoginMethod, TokenPurpose
 from app.modules.identity.domain.exceptions import (
@@ -81,7 +82,6 @@ from app.modules.identity.domain.nicknames import (
 from app.modules.identity.domain.passwords import normalize_password
 from app.modules.identity.domain.profile import normalize_display_name
 from app.modules.identity.domain.redirects import safe_next
-from app.modules.identity.domain.text import LineProblem, line_problem, normalize_line
 from app.modules.identity.domain.workspaces import (
     WORKSPACE_NAME_MAX_LENGTH,
     normalize_workspace_name,

@@ -1,5 +1,5 @@
+from app.core.text import line_problem, normalize_line
 from app.modules.identity.domain.exceptions import InvalidDisplayNameError
-from app.modules.identity.domain.text import line_problem, normalize_line
 
 DISPLAY_NAME_MAX_LENGTH = 100
 
