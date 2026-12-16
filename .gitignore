@@ -10,4 +10,5 @@
 htmlcov/
 node_modules/
 data/
+!backend/alembic/versions/data/
 .DS_Store

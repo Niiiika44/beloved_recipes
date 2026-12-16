@@ -17,7 +17,7 @@ test:
 lint:
 	uv run --directory backend ruff check .
 	uv run --directory backend ruff format --check
-	uv run --directory backend mypy app tests
+	uv run --directory backend mypy app tests scripts
 worker:
 	uv run --directory backend python -m app.workers.worker
 .PHONY: up down migrate run test lint worker

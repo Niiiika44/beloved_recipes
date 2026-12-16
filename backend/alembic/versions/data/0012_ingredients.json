@@ -1,0 +1,2652 @@
+{
+  "aliases": [
+    {
+      "alias": "картошка",
+      "ingredient_id": "9d2db47a-2a40-5ae9-8e7f-00a2450aaa6f",
+      "search_alias": "картошка"
+    },
+    {
+      "alias": "морковка",
+      "ingredient_id": "bbd4dbd4-7878-50e1-9ace-0846b61ff4c4",
+      "search_alias": "морковка"
+    },
+    {
+      "alias": "лук",
+      "ingredient_id": "5732899e-d35e-54bf-b120-14e7882653ab",
+      "search_alias": "лук"
+    },
+    {
+      "alias": "капуста",
+      "ingredient_id": "c70f4e02-8ab4-5887-a0d2-85cabf8fa91d",
+      "search_alias": "капуста"
+    },
+    {
+      "alias": "пекинка",
+      "ingredient_id": "6fc13323-ce86-5cfe-8d6e-c807c829f5bc",
+      "search_alias": "пекинка"
+    },
+    {
+      "alias": "томат",
+      "ingredient_id": "f9ac4e77-9913-5f72-8fcf-5f177122dcf6",
+      "search_alias": "томат"
+    },
+    {
+      "alias": "томаты",
+      "ingredient_id": "f9ac4e77-9913-5f72-8fcf-5f177122dcf6",
+      "search_alias": "томаты"
+    },
+    {
+      "alias": "помидоры",
+      "ingredient_id": "f9ac4e77-9913-5f72-8fcf-5f177122dcf6",
+      "search_alias": "помидоры"
+    },
+    {
+      "alias": "огурцы",
+      "ingredient_id": "42c90650-7e25-5e92-8af5-8fe8da20047d",
+      "search_alias": "огурцы"
+    },
+    {
+      "alias": "сладкий перец",
+      "ingredient_id": "a74e8559-6efb-56a1-853b-0c5c86ec4a5a",
+      "search_alias": "сладкий перец"
+    },
+    {
+      "alias": "острый перец",
+      "ingredient_id": "24ef61ae-825e-5577-a708-8f894c291c30",
+      "search_alias": "острый перец"
+    },
+    {
+      "alias": "кабачки",
+      "ingredient_id": "243cb1c8-53ed-5df6-bc5a-94effb02b32a",
+      "search_alias": "кабачки"
+    },
+    {
+      "alias": "цукини",
+      "ingredient_id": "243cb1c8-53ed-5df6-bc5a-94effb02b32a",
+      "search_alias": "цукини"
+    },
+    {
+      "alias": "баклажаны",
+      "ingredient_id": "510940d8-f2ee-55b1-ac08-58c4923b15ab",
+      "search_alias": "баклажаны"
+    },
+    {
+      "alias": "редиска",
+      "ingredient_id": "edb7da47-7bd7-5d9d-9b1a-6d8b69f4b5da",
+      "search_alias": "редиска"
+    },
+    {
+      "alias": "сельдерей",
+      "ingredient_id": "acb6f2bf-cd6d-591d-b401-43d95a3f5b4c",
+      "search_alias": "сельдерей"
+    },
+    {
+      "alias": "замороженные овощи",
+      "ingredient_id": "15ea3357-3060-5469-9c29-210ccb5ad82a",
+      "search_alias": "замороженные овощи"
+    },
+    {
+      "alias": "грибы",
+      "ingredient_id": "8ffa4595-5d9b-563a-938f-d2b02893a8b4",
+      "search_alias": "грибы"
+    },
+    {
+      "alias": "чабрец",
+      "ingredient_id": "6a05b98a-1314-59c3-8806-4f22a9e3e137",
+      "search_alias": "чабрец"
+    },
+    {
+      "alias": "яблоки",
+      "ingredient_id": "6d530b79-38e2-5983-81c0-f2afce235eb9",
+      "search_alias": "яблоки"
+    },
+    {
+      "alias": "груши",
+      "ingredient_id": "535cdaae-58a2-552c-8985-fa9b5347e211",
+      "search_alias": "груши"
+    },
+    {
+      "alias": "лимоны",
+      "ingredient_id": "cdee08f7-dc5a-520f-a656-5d2923ce122c",
+      "search_alias": "лимоны"
+    },
+    {
+      "alias": "апельсины",
+      "ingredient_id": "b8897a59-4ad6-5b26-b59c-32de2f3b2aa9",
+      "search_alias": "апельсины"
+    },
+    {
+      "alias": "мандарины",
+      "ingredient_id": "815c748c-05b2-5125-b82b-280593fd991d",
+      "search_alias": "мандарины"
+    },
+    {
+      "alias": "бананы",
+      "ingredient_id": "82689bb7-2e7c-5be6-95fd-574e4657a2f9",
+      "search_alias": "бананы"
+    },
+    {
+      "alias": "персики",
+      "ingredient_id": "f26dcb1d-f7df-5220-a540-8af49da35866",
+      "search_alias": "персики"
+    },
+    {
+      "alias": "абрикосы",
+      "ingredient_id": "fb285ce6-77fc-54ce-b99d-96c307bf4e10",
+      "search_alias": "абрикосы"
+    },
+    {
+      "alias": "сливы",
+      "ingredient_id": "4366d7db-af2a-550d-b4d5-39998af2e6b5",
+      "search_alias": "сливы"
+    },
+    {
+      "alias": "цыплёнок",
+      "ingredient_id": "16413f50-6c84-5c7a-98da-a0e1a968e89a",
+      "search_alias": "цыпленок"
+    },
+    {
+      "alias": "куриная грудка",
+      "ingredient_id": "e89c6193-5e4a-5e9b-8442-883c574925c5",
+      "search_alias": "куриная грудка"
+    },
+    {
+      "alias": "куриные ножки",
+      "ingredient_id": "83a738a0-f78b-5228-a2fc-7a9e89dac368",
+      "search_alias": "куриные ножки"
+    },
+    {
+      "alias": "крылышки",
+      "ingredient_id": "71c52980-8efe-5acb-9921-7057fc26eaac",
+      "search_alias": "крылышки"
+    },
+    {
+      "alias": "фарш",
+      "ingredient_id": "26fb1839-19e5-5849-b0f9-276b61c97b12",
+      "search_alias": "фарш"
+    },
+    {
+      "alias": "докторская колбаса",
+      "ingredient_id": "a3781ed9-877c-5fad-ae8d-96fe0f37a65f",
+      "search_alias": "докторская колбаса"
+    },
+    {
+      "alias": "сервелат",
+      "ingredient_id": "30f40a6d-b2be-5dbc-9dfe-aefa9320aa59",
+      "search_alias": "сервелат"
+    },
+    {
+      "alias": "сёмга",
+      "ingredient_id": "3b88b5a0-4fe2-51d8-9a35-eaffe63ef907",
+      "search_alias": "семга"
+    },
+    {
+      "alias": "селёдка",
+      "ingredient_id": "6309badd-ebeb-5c91-9376-6655aa5ce2b4",
+      "search_alias": "селедка"
+    },
+    {
+      "alias": "сгущёнка",
+      "ingredient_id": "63980cfe-d488-50c0-8108-a81c70426aad",
+      "search_alias": "сгущенка"
+    },
+    {
+      "alias": "сыр",
+      "ingredient_id": "f671a366-dc5f-5402-b160-a44f689de486",
+      "search_alias": "сыр"
+    },
+    {
+      "alias": "сливочный сыр",
+      "ingredient_id": "5dd4203a-feb2-58b4-845b-02cfb19ed6be",
+      "search_alias": "сливочный сыр"
+    },
+    {
+      "alias": "яйцо",
+      "ingredient_id": "3b40d089-dffe-5abb-a4b7-05bcbcca5e3e",
+      "search_alias": "яйцо"
+    },
+    {
+      "alias": "яйца",
+      "ingredient_id": "3b40d089-dffe-5abb-a4b7-05bcbcca5e3e",
+      "search_alias": "яйца"
+    },
+    {
+      "alias": "перепелиные яйца",
+      "ingredient_id": "861759f7-080a-5941-a6e2-945a8fbdfc55",
+      "search_alias": "перепелиные яйца"
+    },
+    {
+      "alias": "гречневая крупа",
+      "ingredient_id": "737a017d-3e13-550b-972b-2ac1f681bc0b",
+      "search_alias": "гречневая крупа"
+    },
+    {
+      "alias": "овсянка",
+      "ingredient_id": "41bf53fe-f13f-5e3c-8f04-cd53a55a6b80",
+      "search_alias": "овсянка"
+    },
+    {
+      "alias": "геркулес",
+      "ingredient_id": "41bf53fe-f13f-5e3c-8f04-cd53a55a6b80",
+      "search_alias": "геркулес"
+    },
+    {
+      "alias": "перловая крупа",
+      "ingredient_id": "521668c0-07a0-5a93-8f4f-6984434eea40",
+      "search_alias": "перловая крупа"
+    },
+    {
+      "alias": "манная крупа",
+      "ingredient_id": "d1b9599b-ad9a-5165-a543-ca7a21e175f7",
+      "search_alias": "манная крупа"
+    },
+    {
+      "alias": "паста",
+      "ingredient_id": "1e58920e-73bc-5bbe-a7dd-e12f953e32e6",
+      "search_alias": "паста"
+    },
+    {
+      "alias": "лапша",
+      "ingredient_id": "f87ea75f-0144-5e2e-9f93-b72a1f39bc95",
+      "search_alias": "лапша"
+    },
+    {
+      "alias": "мука",
+      "ingredient_id": "d444e34f-6fe4-5642-ae3e-ec81ba39a3be",
+      "search_alias": "мука"
+    },
+    {
+      "alias": "дрожжи",
+      "ingredient_id": "837c7258-425c-59f4-929f-4ca2b37b112b",
+      "search_alias": "дрожжи"
+    },
+    {
+      "alias": "сода",
+      "ingredient_id": "4fc3e7cb-ca1e-57cd-9df8-39484d977f33",
+      "search_alias": "сода"
+    },
+    {
+      "alias": "крахмал",
+      "ingredient_id": "c52694bb-1891-5b38-878f-52609dd0d234",
+      "search_alias": "крахмал"
+    },
+    {
+      "alias": "хлеб",
+      "ingredient_id": "ba6d0aa2-81df-562f-8b5d-ef3f322ca1eb",
+      "search_alias": "хлеб"
+    },
+    {
+      "alias": "чёрный хлеб",
+      "ingredient_id": "359f32bb-7cfc-56b5-8817-160fcf393a17",
+      "search_alias": "черный хлеб"
+    },
+    {
+      "alias": "грецкий орех",
+      "ingredient_id": "55aeeef9-f16c-589f-9907-a1e562abe209",
+      "search_alias": "грецкий орех"
+    },
+    {
+      "alias": "орехи",
+      "ingredient_id": "55aeeef9-f16c-589f-9907-a1e562abe209",
+      "search_alias": "орехи"
+    },
+    {
+      "alias": "семечки",
+      "ingredient_id": "483c6458-205c-5b60-b2ac-5f3ab4400147",
+      "search_alias": "семечки"
+    },
+    {
+      "alias": "растительное масло",
+      "ingredient_id": "d8ea9302-2f9d-5be8-b03d-2b91cbf3077b",
+      "search_alias": "растительное масло"
+    },
+    {
+      "alias": "уксус",
+      "ingredient_id": "a0f05af9-7990-57b1-8ed9-9f0c8824d402",
+      "search_alias": "уксус"
+    },
+    {
+      "alias": "лаврушка",
+      "ingredient_id": "c15dc439-e86f-5e37-a2e0-96d19e9005fb",
+      "search_alias": "лаврушка"
+    },
+    {
+      "alias": "бульонные кубики",
+      "ingredient_id": "2e80c8bb-400b-5d53-a906-e2c0199e16de",
+      "search_alias": "бульонные кубики"
+    },
+    {
+      "alias": "коричневый сахар",
+      "ingredient_id": "cd0027f7-69fc-51ea-bb68-0b4a304fea2a",
+      "search_alias": "коричневый сахар"
+    },
+    {
+      "alias": "консервированные помидоры",
+      "ingredient_id": "07fa52aa-04ab-5dfd-9dac-514cd818be3c",
+      "search_alias": "консервированные помидоры"
+    },
+    {
+      "alias": "корнишоны",
+      "ingredient_id": "920c0149-d98b-59e3-92de-ba6fc87a1228",
+      "search_alias": "корнишоны"
+    },
+    {
+      "alias": "растительное молоко",
+      "ingredient_id": "e1f9bc0e-e538-5399-a96b-18e6e7815464",
+      "search_alias": "растительное молоко"
+    },
+    {
+      "alias": "минералка",
+      "ingredient_id": "a63da2a0-5fa4-5a02-9828-7fe657685d8e",
+      "search_alias": "минералка"
+    }
+  ],
+  "categories": [
+    {
+      "id": "620efbb4-da5d-5a8f-a301-3791890489d2",
+      "name": "Мясо",
+      "parent_id": null,
+      "position": 0
+    },
+    {
+      "id": "ee0d9557-fed0-560a-b888-ba8cc86af46c",
+      "name": "Рыба и морепродукты",
+      "parent_id": null,
+      "position": 1
+    },
+    {
+      "id": "ec2bddd9-e25f-5f0d-9bb6-e1dcf12a9ad7",
+      "name": "Молочное и яйца",
+      "parent_id": null,
+      "position": 2
+    },
+    {
+      "id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "name": "Овощи",
+      "parent_id": null,
+      "position": 3
+    },
+    {
+      "id": "6415e54d-fd01-5ce4-9676-b1fa28a305a0",
+      "name": "Грибы",
+      "parent_id": null,
+      "position": 4
+    },
+    {
+      "id": "f784e0e6-111b-57bb-b93a-3699226484ba",
+      "name": "Зелень",
+      "parent_id": null,
+      "position": 5
+    },
+    {
+      "id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "name": "Фрукты и ягоды",
+      "parent_id": null,
+      "position": 6
+    },
+    {
+      "id": "956af345-c991-5117-b7f4-b86932b7ebd7",
+      "name": "Крупы",
+      "parent_id": null,
+      "position": 7
+    },
+    {
+      "id": "47801739-d0cf-54f2-bb88-fa8e6bad533e",
+      "name": "Макароны",
+      "parent_id": null,
+      "position": 8
+    },
+    {
+      "id": "cc74086b-2aef-5e67-a4b4-ae47116401b2",
+      "name": "Бобовые",
+      "parent_id": null,
+      "position": 9
+    },
+    {
+      "id": "21ade536-4b95-5b1a-9b21-5cb8624210f2",
+      "name": "Мука и выпечка",
+      "parent_id": null,
+      "position": 10
+    },
+    {
+      "id": "5b0a1f42-a5b8-5b32-98b2-f4f3d288f938",
+      "name": "Хлеб",
+      "parent_id": null,
+      "position": 11
+    },
+    {
+      "id": "babce66f-2b5e-52e9-b3a9-60eb1dc16d68",
+      "name": "Орехи и семена",
+      "parent_id": null,
+      "position": 12
+    },
+    {
+      "id": "111a608a-2124-576d-bd64-3e0d0c8175eb",
+      "name": "Растительные масла",
+      "parent_id": null,
+      "position": 13
+    },
+    {
+      "id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "name": "Соусы",
+      "parent_id": null,
+      "position": 14
+    },
+    {
+      "id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "name": "Специи и приправы",
+      "parent_id": null,
+      "position": 15
+    },
+    {
+      "id": "16fd5548-4014-5234-9881-caa81a841c04",
+      "name": "Сахар и сладкое",
+      "parent_id": null,
+      "position": 16
+    },
+    {
+      "id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "name": "Консервы",
+      "parent_id": null,
+      "position": 17
+    },
+    {
+      "id": "303c43a4-8f9f-539c-8fed-09387c6335b8",
+      "name": "Напитки",
+      "parent_id": null,
+      "position": 18
+    },
+    {
+      "id": "3c73d59c-40e6-5048-b980-3d51277c47b7",
+      "name": "Прочее",
+      "parent_id": null,
+      "position": 19
+    },
+    {
+      "id": "68b8384b-ccd6-5f96-bd51-c5b5d0c41402",
+      "name": "Говядина",
+      "parent_id": "620efbb4-da5d-5a8f-a301-3791890489d2",
+      "position": 0
+    },
+    {
+      "id": "2fcb1cc8-0571-56e1-8dda-7ff2b1d6a22c",
+      "name": "Свинина",
+      "parent_id": "620efbb4-da5d-5a8f-a301-3791890489d2",
+      "position": 1
+    },
+    {
+      "id": "f3899582-7774-5707-9225-b0ba6c871932",
+      "name": "Баранина",
+      "parent_id": "620efbb4-da5d-5a8f-a301-3791890489d2",
+      "position": 2
+    },
+    {
+      "id": "3589b3f9-16e2-517e-824d-6f6f9a5ee4ae",
+      "name": "Птица",
+      "parent_id": "620efbb4-da5d-5a8f-a301-3791890489d2",
+      "position": 3
+    },
+    {
+      "id": "c4dc4d7b-6a85-534b-9eb5-14577020f97d",
+      "name": "Фарш",
+      "parent_id": "620efbb4-da5d-5a8f-a301-3791890489d2",
+      "position": 4
+    },
+    {
+      "id": "33a404d2-ace0-59cc-b377-330020986679",
+      "name": "Субпродукты",
+      "parent_id": "620efbb4-da5d-5a8f-a301-3791890489d2",
+      "position": 5
+    },
+    {
+      "id": "839fb851-c248-50f3-9731-a7dcf985f3d5",
+      "name": "Колбасы и копчёности",
+      "parent_id": "620efbb4-da5d-5a8f-a301-3791890489d2",
+      "position": 6
+    },
+    {
+      "id": "dee7d471-f7d6-51cf-9a22-2ba39be65129",
+      "name": "Рыба",
+      "parent_id": "ee0d9557-fed0-560a-b888-ba8cc86af46c",
+      "position": 0
+    },
+    {
+      "id": "482cfe31-557b-5c88-94ca-53ed7bcaa4f3",
+      "name": "Морепродукты",
+      "parent_id": "ee0d9557-fed0-560a-b888-ba8cc86af46c",
+      "position": 1
+    },
+    {
+      "id": "cf0cf5d3-1ab8-5894-9e6d-729703ff63bb",
+      "name": "Молоко и сливки",
+      "parent_id": "ec2bddd9-e25f-5f0d-9bb6-e1dcf12a9ad7",
+      "position": 0
+    },
+    {
+      "id": "0a19b45f-a420-53b8-9123-11e113c99d96",
+      "name": "Сыр",
+      "parent_id": "ec2bddd9-e25f-5f0d-9bb6-e1dcf12a9ad7",
+      "position": 1
+    },
+    {
+      "id": "3440c361-9963-54b6-a3d4-77da6014116b",
+      "name": "Кисломолочное",
+      "parent_id": "ec2bddd9-e25f-5f0d-9bb6-e1dcf12a9ad7",
+      "position": 2
+    },
+    {
+      "id": "4468a1f9-b778-57a7-a88b-167aa2b51448",
+      "name": "Яйца",
+      "parent_id": "ec2bddd9-e25f-5f0d-9bb6-e1dcf12a9ad7",
+      "position": 3
+    },
+    {
+      "id": "0acb6c72-124b-570d-a2d7-031d8fba53b6",
+      "name": "Масло сливочное",
+      "parent_id": "ec2bddd9-e25f-5f0d-9bb6-e1dcf12a9ad7",
+      "position": 4
+    }
+  ],
+  "ingredients": [
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "9d2db47a-2a40-5ae9-8e7f-00a2450aaa6f",
+      "name": "Картофель",
+      "search_name": "картофель"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "bbd4dbd4-7878-50e1-9ace-0846b61ff4c4",
+      "name": "Морковь",
+      "search_name": "морковь"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "5732899e-d35e-54bf-b120-14e7882653ab",
+      "name": "Лук репчатый",
+      "search_name": "лук репчатый"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "c24c571c-2993-53bd-88bb-bbdb1181d59b",
+      "name": "Лук красный",
+      "search_name": "лук красный"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "6aa64d5f-4d26-5d6a-90df-8aec5d7c59f4",
+      "name": "Лук-порей",
+      "search_name": "лук-порей"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "piece",
+      "id": "dd1aac68-fe2d-5c33-82dc-08bee87452c9",
+      "name": "Чеснок",
+      "search_name": "чеснок"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "c70f4e02-8ab4-5887-a0d2-85cabf8fa91d",
+      "name": "Капуста белокочанная",
+      "search_name": "капуста белокочанная"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "2f7b4c6a-ddc1-5cf4-b949-175f52faea19",
+      "name": "Капуста цветная",
+      "search_name": "капуста цветная"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "6fc13323-ce86-5cfe-8d6e-c807c829f5bc",
+      "name": "Капуста пекинская",
+      "search_name": "капуста пекинская"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "7d462dd4-f3f6-5337-8065-0faf2a7863d8",
+      "name": "Капуста брюссельская",
+      "search_name": "капуста брюссельская"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "699b4152-f51d-500d-b43b-9ae4cf42c64b",
+      "name": "Брокколи",
+      "search_name": "брокколи"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "ed4cb50f-4f4a-52fe-99f8-cafe93549e9b",
+      "name": "Свёкла",
+      "search_name": "свекла"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "f9ac4e77-9913-5f72-8fcf-5f177122dcf6",
+      "name": "Помидор",
+      "search_name": "помидор"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "9ac56be0-f3ad-5125-8b0d-0410cb719ba6",
+      "name": "Помидоры черри",
+      "search_name": "помидоры черри"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "42c90650-7e25-5e92-8af5-8fe8da20047d",
+      "name": "Огурец",
+      "search_name": "огурец"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "a74e8559-6efb-56a1-853b-0c5c86ec4a5a",
+      "name": "Перец болгарский",
+      "search_name": "перец болгарский"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "piece",
+      "id": "24ef61ae-825e-5577-a708-8f894c291c30",
+      "name": "Перец чили",
+      "search_name": "перец чили"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "243cb1c8-53ed-5df6-bc5a-94effb02b32a",
+      "name": "Кабачок",
+      "search_name": "кабачок"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "510940d8-f2ee-55b1-ac08-58c4923b15ab",
+      "name": "Баклажан",
+      "search_name": "баклажан"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "23cd5136-ee67-5bc5-9ec5-f922bb8f8fc5",
+      "name": "Тыква",
+      "search_name": "тыква"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "edb7da47-7bd7-5d9d-9b1a-6d8b69f4b5da",
+      "name": "Редис",
+      "search_name": "редис"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "acb6f2bf-cd6d-591d-b401-43d95a3f5b4c",
+      "name": "Сельдерей стеблевой",
+      "search_name": "сельдерей стеблевой"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "e72516c4-afb0-58b4-b90e-191b06bf04df",
+      "name": "Сельдерей корневой",
+      "search_name": "сельдерей корневой"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "8b41a6f2-e1c7-5245-be15-7eb4e2720fc8",
+      "name": "Спаржа",
+      "search_name": "спаржа"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "a302b55c-9920-54a5-a38c-a865ee2b140b",
+      "name": "Кукуруза",
+      "search_name": "кукуруза"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "b725d0d3-5a75-55ce-bf4d-fee5601cf15f",
+      "name": "Имбирь",
+      "search_name": "имбирь"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "5fe79765-1a4e-58d6-a316-a7cc15b5772b",
+      "name": "Стручковая фасоль",
+      "search_name": "стручковая фасоль"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "61ef9227-aa83-5810-ac0f-35916876ad34",
+      "name": "Зелёный горошек",
+      "search_name": "зеленый горошек"
+    },
+    {
+      "category_id": "2032695e-ea6f-57c5-9e33-621243a29b08",
+      "default_unit": "g",
+      "id": "15ea3357-3060-5469-9c29-210ccb5ad82a",
+      "name": "Овощная смесь",
+      "search_name": "овощная смесь"
+    },
+    {
+      "category_id": "6415e54d-fd01-5ce4-9676-b1fa28a305a0",
+      "default_unit": "g",
+      "id": "8ffa4595-5d9b-563a-938f-d2b02893a8b4",
+      "name": "Шампиньоны",
+      "search_name": "шампиньоны"
+    },
+    {
+      "category_id": "6415e54d-fd01-5ce4-9676-b1fa28a305a0",
+      "default_unit": "g",
+      "id": "a8b1103e-752a-5896-8b77-53fa9df719a5",
+      "name": "Вешенки",
+      "search_name": "вешенки"
+    },
+    {
+      "category_id": "6415e54d-fd01-5ce4-9676-b1fa28a305a0",
+      "default_unit": "g",
+      "id": "679f52d6-94f2-5e81-be2c-53f3dd5a03ae",
+      "name": "Белые грибы",
+      "search_name": "белые грибы"
+    },
+    {
+      "category_id": "6415e54d-fd01-5ce4-9676-b1fa28a305a0",
+      "default_unit": "g",
+      "id": "a630069c-4e3e-5558-9663-3b38b7863527",
+      "name": "Лисички",
+      "search_name": "лисички"
+    },
+    {
+      "category_id": "6415e54d-fd01-5ce4-9676-b1fa28a305a0",
+      "default_unit": "g",
+      "id": "cdd7d00b-13bc-5773-8261-f82de472636f",
+      "name": "Опята",
+      "search_name": "опята"
+    },
+    {
+      "category_id": "f784e0e6-111b-57bb-b93a-3699226484ba",
+      "default_unit": "g",
+      "id": "9eccc4b5-858d-5459-93fb-357e0544b1e0",
+      "name": "Лук зелёный",
+      "search_name": "лук зеленый"
+    },
+    {
+      "category_id": "f784e0e6-111b-57bb-b93a-3699226484ba",
+      "default_unit": "g",
+      "id": "792b780b-dbb3-5606-8488-d5f4f2e034b2",
+      "name": "Укроп",
+      "search_name": "укроп"
+    },
+    {
+      "category_id": "f784e0e6-111b-57bb-b93a-3699226484ba",
+      "default_unit": "g",
+      "id": "82d1c58b-4a84-51a8-974d-8fb102601401",
+      "name": "Петрушка",
+      "search_name": "петрушка"
+    },
+    {
+      "category_id": "f784e0e6-111b-57bb-b93a-3699226484ba",
+      "default_unit": "g",
+      "id": "30a90900-f821-54fb-bf27-d67429f25076",
+      "name": "Кинза",
+      "search_name": "кинза"
+    },
+    {
+      "category_id": "f784e0e6-111b-57bb-b93a-3699226484ba",
+      "default_unit": "g",
+      "id": "8ced2786-5b78-5dae-9f24-4885bc78e07c",
+      "name": "Базилик",
+      "search_name": "базилик"
+    },
+    {
+      "category_id": "f784e0e6-111b-57bb-b93a-3699226484ba",
+      "default_unit": "g",
+      "id": "22494581-a774-59f8-8285-cbb988159199",
+      "name": "Мята",
+      "search_name": "мята"
+    },
+    {
+      "category_id": "f784e0e6-111b-57bb-b93a-3699226484ba",
+      "default_unit": "g",
+      "id": "090adfe8-ccc1-536a-8d81-b52f7697c39a",
+      "name": "Розмарин",
+      "search_name": "розмарин"
+    },
+    {
+      "category_id": "f784e0e6-111b-57bb-b93a-3699226484ba",
+      "default_unit": "g",
+      "id": "6a05b98a-1314-59c3-8806-4f22a9e3e137",
+      "name": "Тимьян",
+      "search_name": "тимьян"
+    },
+    {
+      "category_id": "f784e0e6-111b-57bb-b93a-3699226484ba",
+      "default_unit": "g",
+      "id": "f7e1577d-435f-5808-852f-352aa6d21121",
+      "name": "Руккола",
+      "search_name": "руккола"
+    },
+    {
+      "category_id": "f784e0e6-111b-57bb-b93a-3699226484ba",
+      "default_unit": "g",
+      "id": "cf654981-ca39-559b-96eb-45494528e4bb",
+      "name": "Салат листовой",
+      "search_name": "салат листовой"
+    },
+    {
+      "category_id": "f784e0e6-111b-57bb-b93a-3699226484ba",
+      "default_unit": "g",
+      "id": "1b630ab0-2d84-5403-aef9-9fbef840c074",
+      "name": "Салат айсберг",
+      "search_name": "салат айсберг"
+    },
+    {
+      "category_id": "f784e0e6-111b-57bb-b93a-3699226484ba",
+      "default_unit": "g",
+      "id": "7aec1c74-2677-5ac1-a2b8-c85d116cbd26",
+      "name": "Салат романо",
+      "search_name": "салат романо"
+    },
+    {
+      "category_id": "f784e0e6-111b-57bb-b93a-3699226484ba",
+      "default_unit": "g",
+      "id": "e718cf06-f744-55f7-8c37-6b93fd8bff35",
+      "name": "Шпинат",
+      "search_name": "шпинат"
+    },
+    {
+      "category_id": "f784e0e6-111b-57bb-b93a-3699226484ba",
+      "default_unit": "g",
+      "id": "bb18c9ff-17bc-57f5-9397-cc390b1e5cf4",
+      "name": "Щавель",
+      "search_name": "щавель"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "piece",
+      "id": "6d530b79-38e2-5983-81c0-f2afce235eb9",
+      "name": "Яблоко",
+      "search_name": "яблоко"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "piece",
+      "id": "535cdaae-58a2-552c-8985-fa9b5347e211",
+      "name": "Груша",
+      "search_name": "груша"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "piece",
+      "id": "cdee08f7-dc5a-520f-a656-5d2923ce122c",
+      "name": "Лимон",
+      "search_name": "лимон"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "piece",
+      "id": "fac1dfba-9fd8-5d2b-8853-efd0206452b4",
+      "name": "Лайм",
+      "search_name": "лайм"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "piece",
+      "id": "b8897a59-4ad6-5b26-b59c-32de2f3b2aa9",
+      "name": "Апельсин",
+      "search_name": "апельсин"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "piece",
+      "id": "815c748c-05b2-5125-b82b-280593fd991d",
+      "name": "Мандарин",
+      "search_name": "мандарин"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "piece",
+      "id": "0cc24183-4c4a-56ca-8a7d-a9459e4c61e0",
+      "name": "Грейпфрут",
+      "search_name": "грейпфрут"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "piece",
+      "id": "82689bb7-2e7c-5be6-95fd-574e4657a2f9",
+      "name": "Банан",
+      "search_name": "банан"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "piece",
+      "id": "9d06b928-dd61-5a22-b098-52eddf5d4db3",
+      "name": "Авокадо",
+      "search_name": "авокадо"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "piece",
+      "id": "f26dcb1d-f7df-5220-a540-8af49da35866",
+      "name": "Персик",
+      "search_name": "персик"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "piece",
+      "id": "fb285ce6-77fc-54ce-b99d-96c307bf4e10",
+      "name": "Абрикос",
+      "search_name": "абрикос"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "piece",
+      "id": "4366d7db-af2a-550d-b4d5-39998af2e6b5",
+      "name": "Слива",
+      "search_name": "слива"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "piece",
+      "id": "b78c289a-1888-596d-9aea-8b6484dae14b",
+      "name": "Ананас",
+      "search_name": "ананас"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "piece",
+      "id": "71de8403-07b5-51c5-aa1d-a6fa1c3ac17d",
+      "name": "Манго",
+      "search_name": "манго"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "piece",
+      "id": "112d6b3c-2920-5d29-bed5-830fe08979d7",
+      "name": "Киви",
+      "search_name": "киви"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "piece",
+      "id": "b2faf17c-b249-571e-b3f5-49381df9a987",
+      "name": "Гранат",
+      "search_name": "гранат"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "piece",
+      "id": "76700cce-0913-594b-a954-7e586bcf7be9",
+      "name": "Хурма",
+      "search_name": "хурма"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "g",
+      "id": "26e82a1a-a45d-5fad-bd57-5d749e7b8fc3",
+      "name": "Виноград",
+      "search_name": "виноград"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "g",
+      "id": "9c373578-eb84-54c2-a224-25069984ea85",
+      "name": "Арбуз",
+      "search_name": "арбуз"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "g",
+      "id": "fa9be888-0f85-553c-95a8-f2b2fc260ab5",
+      "name": "Вишня",
+      "search_name": "вишня"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "g",
+      "id": "237cd203-5ed8-53fa-a2db-fee141c7b52e",
+      "name": "Черешня",
+      "search_name": "черешня"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "g",
+      "id": "dd83f8ca-172c-5483-8b20-2a2c42cbe6d8",
+      "name": "Клубника",
+      "search_name": "клубника"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "g",
+      "id": "583644d6-c806-5aa1-856d-cc0b4a14fb3a",
+      "name": "Малина",
+      "search_name": "малина"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "g",
+      "id": "32b0c73d-e122-5e5c-9fe8-4db73d73355c",
+      "name": "Черника",
+      "search_name": "черника"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "g",
+      "id": "fefbe826-43a4-5aba-bed6-2925be70956a",
+      "name": "Голубика",
+      "search_name": "голубика"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "g",
+      "id": "6a0d5b5a-6456-5509-965d-4092d531e5ed",
+      "name": "Смородина чёрная",
+      "search_name": "смородина черная"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "g",
+      "id": "6d0c7352-3f2e-591a-88fb-e3ebbcf9fe06",
+      "name": "Клюква",
+      "search_name": "клюква"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "g",
+      "id": "524363cb-0f23-53f4-bdd4-cd90b1e0aa8e",
+      "name": "Брусника",
+      "search_name": "брусника"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "g",
+      "id": "9b887313-dac8-58cc-9c88-a02745a0ed87",
+      "name": "Изюм",
+      "search_name": "изюм"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "g",
+      "id": "9021af0a-6534-510e-ae39-61377086b905",
+      "name": "Курага",
+      "search_name": "курага"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "g",
+      "id": "35458d57-77ac-592a-986a-07d949d443a3",
+      "name": "Чернослив",
+      "search_name": "чернослив"
+    },
+    {
+      "category_id": "aa4eb7f0-8228-5aca-ab39-b67d2612f98d",
+      "default_unit": "g",
+      "id": "c7e3b500-cf2c-558f-84db-57f20d8b695a",
+      "name": "Финики",
+      "search_name": "финики"
+    },
+    {
+      "category_id": "68b8384b-ccd6-5f96-bd51-c5b5d0c41402",
+      "default_unit": "g",
+      "id": "026d2735-96e4-51b5-844f-449b949a3fb3",
+      "name": "Говядина",
+      "search_name": "говядина"
+    },
+    {
+      "category_id": "68b8384b-ccd6-5f96-bd51-c5b5d0c41402",
+      "default_unit": "g",
+      "id": "e36ba1d5-698f-5586-b5db-f271f0625c86",
+      "name": "Говяжья вырезка",
+      "search_name": "говяжья вырезка"
+    },
+    {
+      "category_id": "2fcb1cc8-0571-56e1-8dda-7ff2b1d6a22c",
+      "default_unit": "g",
+      "id": "c55143b8-8bf3-52d6-a294-599cea203efc",
+      "name": "Свинина",
+      "search_name": "свинина"
+    },
+    {
+      "category_id": "2fcb1cc8-0571-56e1-8dda-7ff2b1d6a22c",
+      "default_unit": "g",
+      "id": "60fb6b9c-eef6-5f49-8e0c-e4f1f1ca253f",
+      "name": "Свиная вырезка",
+      "search_name": "свиная вырезка"
+    },
+    {
+      "category_id": "2fcb1cc8-0571-56e1-8dda-7ff2b1d6a22c",
+      "default_unit": "g",
+      "id": "5c1178b8-205e-51eb-b401-41b8a680eb24",
+      "name": "Свиная шея",
+      "search_name": "свиная шея"
+    },
+    {
+      "category_id": "2fcb1cc8-0571-56e1-8dda-7ff2b1d6a22c",
+      "default_unit": "g",
+      "id": "2495b358-ddfb-55b8-9803-6b8e234255c8",
+      "name": "Свиные рёбра",
+      "search_name": "свиные ребра"
+    },
+    {
+      "category_id": "2fcb1cc8-0571-56e1-8dda-7ff2b1d6a22c",
+      "default_unit": "g",
+      "id": "dcee7f17-8af7-5f65-a30c-91005433b5fb",
+      "name": "Сало",
+      "search_name": "сало"
+    },
+    {
+      "category_id": "f3899582-7774-5707-9225-b0ba6c871932",
+      "default_unit": "g",
+      "id": "ffbf2583-b1f2-5f13-8dca-408ab57ac6ac",
+      "name": "Баранина",
+      "search_name": "баранина"
+    },
+    {
+      "category_id": "3589b3f9-16e2-517e-824d-6f6f9a5ee4ae",
+      "default_unit": "g",
+      "id": "16413f50-6c84-5c7a-98da-a0e1a968e89a",
+      "name": "Курица",
+      "search_name": "курица"
+    },
+    {
+      "category_id": "3589b3f9-16e2-517e-824d-6f6f9a5ee4ae",
+      "default_unit": "g",
+      "id": "e89c6193-5e4a-5e9b-8442-883c574925c5",
+      "name": "Куриное филе",
+      "search_name": "куриное филе"
+    },
+    {
+      "category_id": "3589b3f9-16e2-517e-824d-6f6f9a5ee4ae",
+      "default_unit": "g",
+      "id": "8a70d229-0558-50f6-b0e5-bf3131a4b5cd",
+      "name": "Куриные бёдра",
+      "search_name": "куриные бедра"
+    },
+    {
+      "category_id": "3589b3f9-16e2-517e-824d-6f6f9a5ee4ae",
+      "default_unit": "g",
+      "id": "efe23a94-fab0-5b47-9082-ec387b6f54fc",
+      "name": "Куриные окорочка",
+      "search_name": "куриные окорочка"
+    },
+    {
+      "category_id": "3589b3f9-16e2-517e-824d-6f6f9a5ee4ae",
+      "default_unit": "g",
+      "id": "83a738a0-f78b-5228-a2fc-7a9e89dac368",
+      "name": "Куриные голени",
+      "search_name": "куриные голени"
+    },
+    {
+      "category_id": "3589b3f9-16e2-517e-824d-6f6f9a5ee4ae",
+      "default_unit": "g",
+      "id": "71c52980-8efe-5acb-9921-7057fc26eaac",
+      "name": "Куриные крылья",
+      "search_name": "куриные крылья"
+    },
+    {
+      "category_id": "3589b3f9-16e2-517e-824d-6f6f9a5ee4ae",
+      "default_unit": "g",
+      "id": "803483d4-ee85-5a82-95af-6a627a476e93",
+      "name": "Индейка",
+      "search_name": "индейка"
+    },
+    {
+      "category_id": "3589b3f9-16e2-517e-824d-6f6f9a5ee4ae",
+      "default_unit": "g",
+      "id": "44b05a3d-e3b2-56e7-8f47-1794f050641c",
+      "name": "Филе индейки",
+      "search_name": "филе индейки"
+    },
+    {
+      "category_id": "c4dc4d7b-6a85-534b-9eb5-14577020f97d",
+      "default_unit": "g",
+      "id": "26fb1839-19e5-5849-b0f9-276b61c97b12",
+      "name": "Фарш мясной",
+      "search_name": "фарш мясной"
+    },
+    {
+      "category_id": "c4dc4d7b-6a85-534b-9eb5-14577020f97d",
+      "default_unit": "g",
+      "id": "43b52cbe-554d-5154-8dac-26bfe49fb6e9",
+      "name": "Фарш говяжий",
+      "search_name": "фарш говяжий"
+    },
+    {
+      "category_id": "c4dc4d7b-6a85-534b-9eb5-14577020f97d",
+      "default_unit": "g",
+      "id": "0f4e4310-26fd-559d-b726-9a91dbd562b5",
+      "name": "Фарш куриный",
+      "search_name": "фарш куриный"
+    },
+    {
+      "category_id": "c4dc4d7b-6a85-534b-9eb5-14577020f97d",
+      "default_unit": "g",
+      "id": "bce77c27-f4c8-5897-8851-e0af89f5a8a6",
+      "name": "Фарш из индейки",
+      "search_name": "фарш из индейки"
+    },
+    {
+      "category_id": "33a404d2-ace0-59cc-b377-330020986679",
+      "default_unit": "g",
+      "id": "a70dbc3a-5b27-5f2e-aa47-91be3b9def32",
+      "name": "Говяжья печень",
+      "search_name": "говяжья печень"
+    },
+    {
+      "category_id": "33a404d2-ace0-59cc-b377-330020986679",
+      "default_unit": "g",
+      "id": "95c0e332-7dec-5d2e-b121-c9efa5f56641",
+      "name": "Куриная печень",
+      "search_name": "куриная печень"
+    },
+    {
+      "category_id": "33a404d2-ace0-59cc-b377-330020986679",
+      "default_unit": "g",
+      "id": "c03cdb11-ead5-5971-82e6-5c6480570738",
+      "name": "Куриные сердечки",
+      "search_name": "куриные сердечки"
+    },
+    {
+      "category_id": "839fb851-c248-50f3-9731-a7dcf985f3d5",
+      "default_unit": "g",
+      "id": "c9b254d7-810e-5666-b426-d28d3edacb2b",
+      "name": "Сосиски",
+      "search_name": "сосиски"
+    },
+    {
+      "category_id": "839fb851-c248-50f3-9731-a7dcf985f3d5",
+      "default_unit": "g",
+      "id": "a3781ed9-877c-5fad-ae8d-96fe0f37a65f",
+      "name": "Колбаса варёная",
+      "search_name": "колбаса вареная"
+    },
+    {
+      "category_id": "839fb851-c248-50f3-9731-a7dcf985f3d5",
+      "default_unit": "g",
+      "id": "30f40a6d-b2be-5dbc-9dfe-aefa9320aa59",
+      "name": "Колбаса копчёная",
+      "search_name": "колбаса копченая"
+    },
+    {
+      "category_id": "839fb851-c248-50f3-9731-a7dcf985f3d5",
+      "default_unit": "g",
+      "id": "ff731dc9-d92f-5189-9512-39f4e83ef1a7",
+      "name": "Салями",
+      "search_name": "салями"
+    },
+    {
+      "category_id": "839fb851-c248-50f3-9731-a7dcf985f3d5",
+      "default_unit": "g",
+      "id": "ded2b6c9-82c0-5eee-8c65-6865d8650cc6",
+      "name": "Колбаски для жарки",
+      "search_name": "колбаски для жарки"
+    },
+    {
+      "category_id": "839fb851-c248-50f3-9731-a7dcf985f3d5",
+      "default_unit": "g",
+      "id": "33352abf-c734-5d0b-8d48-37534176b760",
+      "name": "Ветчина",
+      "search_name": "ветчина"
+    },
+    {
+      "category_id": "839fb851-c248-50f3-9731-a7dcf985f3d5",
+      "default_unit": "g",
+      "id": "fee0c316-43d5-5c06-ba18-fdd01a12cc49",
+      "name": "Бекон",
+      "search_name": "бекон"
+    },
+    {
+      "category_id": "dee7d471-f7d6-51cf-9a22-2ba39be65129",
+      "default_unit": "g",
+      "id": "3b88b5a0-4fe2-51d8-9a35-eaffe63ef907",
+      "name": "Лосось",
+      "search_name": "лосось"
+    },
+    {
+      "category_id": "dee7d471-f7d6-51cf-9a22-2ba39be65129",
+      "default_unit": "g",
+      "id": "d1a84aa7-ad3a-5a56-875c-d67151c730a2",
+      "name": "Форель",
+      "search_name": "форель"
+    },
+    {
+      "category_id": "dee7d471-f7d6-51cf-9a22-2ba39be65129",
+      "default_unit": "g",
+      "id": "6d21e577-bd2e-56ef-a1e8-bd7dd60cf75c",
+      "name": "Горбуша",
+      "search_name": "горбуша"
+    },
+    {
+      "category_id": "dee7d471-f7d6-51cf-9a22-2ba39be65129",
+      "default_unit": "g",
+      "id": "8079af45-128d-5aa1-848d-e91824735708",
+      "name": "Треска",
+      "search_name": "треска"
+    },
+    {
+      "category_id": "dee7d471-f7d6-51cf-9a22-2ba39be65129",
+      "default_unit": "g",
+      "id": "20653fb1-17bb-587b-907a-f62ad3a52415",
+      "name": "Минтай",
+      "search_name": "минтай"
+    },
+    {
+      "category_id": "dee7d471-f7d6-51cf-9a22-2ba39be65129",
+      "default_unit": "g",
+      "id": "75cc90b8-a7bb-5e0c-bc85-424ae5c4f750",
+      "name": "Скумбрия",
+      "search_name": "скумбрия"
+    },
+    {
+      "category_id": "dee7d471-f7d6-51cf-9a22-2ba39be65129",
+      "default_unit": "g",
+      "id": "6309badd-ebeb-5c91-9376-6655aa5ce2b4",
+      "name": "Сельдь",
+      "search_name": "сельдь"
+    },
+    {
+      "category_id": "dee7d471-f7d6-51cf-9a22-2ba39be65129",
+      "default_unit": "g",
+      "id": "d9536b6a-1946-56ac-9d38-445a691e673e",
+      "name": "Красная рыба слабосолёная",
+      "search_name": "красная рыба слабосоленая"
+    },
+    {
+      "category_id": "dee7d471-f7d6-51cf-9a22-2ba39be65129",
+      "default_unit": "g",
+      "id": "faabcd60-263e-5c67-8fe2-102d09f213e3",
+      "name": "Икра красная",
+      "search_name": "икра красная"
+    },
+    {
+      "category_id": "482cfe31-557b-5c88-94ca-53ed7bcaa4f3",
+      "default_unit": "g",
+      "id": "96773af1-ebae-5746-ae82-6b078d2cc32d",
+      "name": "Креветки",
+      "search_name": "креветки"
+    },
+    {
+      "category_id": "482cfe31-557b-5c88-94ca-53ed7bcaa4f3",
+      "default_unit": "g",
+      "id": "2988a404-39b7-5ef3-b2c4-8cd92761ee5b",
+      "name": "Кальмары",
+      "search_name": "кальмары"
+    },
+    {
+      "category_id": "482cfe31-557b-5c88-94ca-53ed7bcaa4f3",
+      "default_unit": "g",
+      "id": "5b94a9ce-ce17-5fd8-9fdc-c9d7ba98d8e3",
+      "name": "Мидии",
+      "search_name": "мидии"
+    },
+    {
+      "category_id": "482cfe31-557b-5c88-94ca-53ed7bcaa4f3",
+      "default_unit": "g",
+      "id": "9c923c76-2660-5979-96c4-dcb595c00641",
+      "name": "Морской коктейль",
+      "search_name": "морской коктейль"
+    },
+    {
+      "category_id": "482cfe31-557b-5c88-94ca-53ed7bcaa4f3",
+      "default_unit": "g",
+      "id": "afc003e6-bfc4-5bb5-8928-176933d81366",
+      "name": "Крабовые палочки",
+      "search_name": "крабовые палочки"
+    },
+    {
+      "category_id": "cf0cf5d3-1ab8-5894-9e6d-729703ff63bb",
+      "default_unit": "ml",
+      "id": "d0d831be-64ba-5a1d-8675-d0c463db8d48",
+      "name": "Молоко",
+      "search_name": "молоко"
+    },
+    {
+      "category_id": "cf0cf5d3-1ab8-5894-9e6d-729703ff63bb",
+      "default_unit": "ml",
+      "id": "8cd15d5c-438f-52d7-8267-ff7f8e0857a0",
+      "name": "Сливки",
+      "search_name": "сливки"
+    },
+    {
+      "category_id": "cf0cf5d3-1ab8-5894-9e6d-729703ff63bb",
+      "default_unit": "g",
+      "id": "63980cfe-d488-50c0-8108-a81c70426aad",
+      "name": "Сгущённое молоко",
+      "search_name": "сгущенное молоко"
+    },
+    {
+      "category_id": "0a19b45f-a420-53b8-9123-11e113c99d96",
+      "default_unit": "g",
+      "id": "f671a366-dc5f-5402-b160-a44f689de486",
+      "name": "Сыр твёрдый",
+      "search_name": "сыр твердый"
+    },
+    {
+      "category_id": "0a19b45f-a420-53b8-9123-11e113c99d96",
+      "default_unit": "g",
+      "id": "cc8eedb6-f90d-5240-a7c0-e8e371308495",
+      "name": "Моцарелла",
+      "search_name": "моцарелла"
+    },
+    {
+      "category_id": "0a19b45f-a420-53b8-9123-11e113c99d96",
+      "default_unit": "g",
+      "id": "951147d1-f12e-5ba5-bbf7-6a5564a731a1",
+      "name": "Пармезан",
+      "search_name": "пармезан"
+    },
+    {
+      "category_id": "0a19b45f-a420-53b8-9123-11e113c99d96",
+      "default_unit": "g",
+      "id": "30a31f63-1aa6-53d5-9f74-a5b1d6ba7ea8",
+      "name": "Сулугуни",
+      "search_name": "сулугуни"
+    },
+    {
+      "category_id": "0a19b45f-a420-53b8-9123-11e113c99d96",
+      "default_unit": "g",
+      "id": "17d727fd-386a-5cd1-a891-9a5c2d1bc1fb",
+      "name": "Адыгейский сыр",
+      "search_name": "адыгейский сыр"
+    },
+    {
+      "category_id": "0a19b45f-a420-53b8-9123-11e113c99d96",
+      "default_unit": "g",
+      "id": "ab1a9177-eaa6-5050-b802-6b82eba2ea43",
+      "name": "Фета",
+      "search_name": "фета"
+    },
+    {
+      "category_id": "0a19b45f-a420-53b8-9123-11e113c99d96",
+      "default_unit": "g",
+      "id": "5dd4203a-feb2-58b4-845b-02cfb19ed6be",
+      "name": "Творожный сыр",
+      "search_name": "творожный сыр"
+    },
+    {
+      "category_id": "0a19b45f-a420-53b8-9123-11e113c99d96",
+      "default_unit": "g",
+      "id": "89240ee8-4c88-5d2e-bfa6-6b8e7606c9b1",
+      "name": "Плавленый сыр",
+      "search_name": "плавленый сыр"
+    },
+    {
+      "category_id": "0a19b45f-a420-53b8-9123-11e113c99d96",
+      "default_unit": "g",
+      "id": "8625b9ea-65f3-5560-b964-56d084ab6702",
+      "name": "Маскарпоне",
+      "search_name": "маскарпоне"
+    },
+    {
+      "category_id": "0a19b45f-a420-53b8-9123-11e113c99d96",
+      "default_unit": "g",
+      "id": "21bedd0d-ab69-5c07-bd98-c0f6d63fd816",
+      "name": "Сыр с плесенью",
+      "search_name": "сыр с плесенью"
+    },
+    {
+      "category_id": "3440c361-9963-54b6-a3d4-77da6014116b",
+      "default_unit": "ml",
+      "id": "57193b1a-f91d-5433-8c42-2dd6febbfce3",
+      "name": "Кефир",
+      "search_name": "кефир"
+    },
+    {
+      "category_id": "3440c361-9963-54b6-a3d4-77da6014116b",
+      "default_unit": "g",
+      "id": "e9150326-c4ad-5f3d-b508-b143fd9ac840",
+      "name": "Сметана",
+      "search_name": "сметана"
+    },
+    {
+      "category_id": "3440c361-9963-54b6-a3d4-77da6014116b",
+      "default_unit": "g",
+      "id": "ff1d6637-bad5-5e41-8718-fdb554204445",
+      "name": "Творог",
+      "search_name": "творог"
+    },
+    {
+      "category_id": "3440c361-9963-54b6-a3d4-77da6014116b",
+      "default_unit": "g",
+      "id": "3a87cc4b-8b5d-5bf6-8190-9afe1d57d1ca",
+      "name": "Йогурт",
+      "search_name": "йогурт"
+    },
+    {
+      "category_id": "3440c361-9963-54b6-a3d4-77da6014116b",
+      "default_unit": "g",
+      "id": "0180707a-03d8-5835-abf4-1b0d3292e3ff",
+      "name": "Греческий йогурт",
+      "search_name": "греческий йогурт"
+    },
+    {
+      "category_id": "4468a1f9-b778-57a7-a88b-167aa2b51448",
+      "default_unit": "piece",
+      "id": "3b40d089-dffe-5abb-a4b7-05bcbcca5e3e",
+      "name": "Яйцо куриное",
+      "search_name": "яйцо куриное"
+    },
+    {
+      "category_id": "4468a1f9-b778-57a7-a88b-167aa2b51448",
+      "default_unit": "piece",
+      "id": "861759f7-080a-5941-a6e2-945a8fbdfc55",
+      "name": "Яйцо перепелиное",
+      "search_name": "яйцо перепелиное"
+    },
+    {
+      "category_id": "0acb6c72-124b-570d-a2d7-031d8fba53b6",
+      "default_unit": "g",
+      "id": "15974b7a-467e-53d2-82ef-9a2a43107746",
+      "name": "Масло сливочное",
+      "search_name": "масло сливочное"
+    },
+    {
+      "category_id": "0acb6c72-124b-570d-a2d7-031d8fba53b6",
+      "default_unit": "g",
+      "id": "40edfd98-84f0-56be-a78a-979a36a66693",
+      "name": "Масло топлёное",
+      "search_name": "масло топленое"
+    },
+    {
+      "category_id": "956af345-c991-5117-b7f4-b86932b7ebd7",
+      "default_unit": "g",
+      "id": "0d14783c-e7a0-5a5d-977f-3a3eb3afdc7e",
+      "name": "Рис",
+      "search_name": "рис"
+    },
+    {
+      "category_id": "956af345-c991-5117-b7f4-b86932b7ebd7",
+      "default_unit": "g",
+      "id": "4c82c213-09c5-5e44-9b0b-9a508cec8dc0",
+      "name": "Рис басмати",
+      "search_name": "рис басмати"
+    },
+    {
+      "category_id": "956af345-c991-5117-b7f4-b86932b7ebd7",
+      "default_unit": "g",
+      "id": "4270dab2-7028-51d0-a50a-f1921bc975ff",
+      "name": "Рис для плова",
+      "search_name": "рис для плова"
+    },
+    {
+      "category_id": "956af345-c991-5117-b7f4-b86932b7ebd7",
+      "default_unit": "g",
+      "id": "737a017d-3e13-550b-972b-2ac1f681bc0b",
+      "name": "Гречка",
+      "search_name": "гречка"
+    },
+    {
+      "category_id": "956af345-c991-5117-b7f4-b86932b7ebd7",
+      "default_unit": "g",
+      "id": "41bf53fe-f13f-5e3c-8f04-cd53a55a6b80",
+      "name": "Овсяные хлопья",
+      "search_name": "овсяные хлопья"
+    },
+    {
+      "category_id": "956af345-c991-5117-b7f4-b86932b7ebd7",
+      "default_unit": "g",
+      "id": "bb0f013a-cc34-5647-9b7f-f5ec1d76c27c",
+      "name": "Пшено",
+      "search_name": "пшено"
+    },
+    {
+      "category_id": "956af345-c991-5117-b7f4-b86932b7ebd7",
+      "default_unit": "g",
+      "id": "521668c0-07a0-5a93-8f4f-6984434eea40",
+      "name": "Перловка",
+      "search_name": "перловка"
+    },
+    {
+      "category_id": "956af345-c991-5117-b7f4-b86932b7ebd7",
+      "default_unit": "g",
+      "id": "d1b9599b-ad9a-5165-a543-ca7a21e175f7",
+      "name": "Манка",
+      "search_name": "манка"
+    },
+    {
+      "category_id": "956af345-c991-5117-b7f4-b86932b7ebd7",
+      "default_unit": "g",
+      "id": "fce80679-7928-5ec5-beda-994dbb3bff5e",
+      "name": "Кукурузная крупа",
+      "search_name": "кукурузная крупа"
+    },
+    {
+      "category_id": "956af345-c991-5117-b7f4-b86932b7ebd7",
+      "default_unit": "g",
+      "id": "7f1b4ef8-6266-551a-be17-8d0a6c2b3f22",
+      "name": "Булгур",
+      "search_name": "булгур"
+    },
+    {
+      "category_id": "956af345-c991-5117-b7f4-b86932b7ebd7",
+      "default_unit": "g",
+      "id": "750ca0af-4f75-5b73-889a-bf8e6764f3b1",
+      "name": "Кускус",
+      "search_name": "кускус"
+    },
+    {
+      "category_id": "956af345-c991-5117-b7f4-b86932b7ebd7",
+      "default_unit": "g",
+      "id": "ca22342a-5693-5ba1-9efe-d871922b3e47",
+      "name": "Киноа",
+      "search_name": "киноа"
+    },
+    {
+      "category_id": "47801739-d0cf-54f2-bb88-fa8e6bad533e",
+      "default_unit": "g",
+      "id": "1e58920e-73bc-5bbe-a7dd-e12f953e32e6",
+      "name": "Макароны",
+      "search_name": "макароны"
+    },
+    {
+      "category_id": "47801739-d0cf-54f2-bb88-fa8e6bad533e",
+      "default_unit": "g",
+      "id": "00990069-fe9a-526f-96c6-ac86c9fcbc0f",
+      "name": "Спагетти",
+      "search_name": "спагетти"
+    },
+    {
+      "category_id": "47801739-d0cf-54f2-bb88-fa8e6bad533e",
+      "default_unit": "g",
+      "id": "682eb8d5-1823-5122-b75f-15efc7586f88",
+      "name": "Вермишель",
+      "search_name": "вермишель"
+    },
+    {
+      "category_id": "47801739-d0cf-54f2-bb88-fa8e6bad533e",
+      "default_unit": "g",
+      "id": "68a627cf-7ae1-55c7-8ec8-6433c48e5322",
+      "name": "Листы для лазаньи",
+      "search_name": "листы для лазаньи"
+    },
+    {
+      "category_id": "47801739-d0cf-54f2-bb88-fa8e6bad533e",
+      "default_unit": "g",
+      "id": "f87ea75f-0144-5e2e-9f93-b72a1f39bc95",
+      "name": "Лапша яичная",
+      "search_name": "лапша яичная"
+    },
+    {
+      "category_id": "47801739-d0cf-54f2-bb88-fa8e6bad533e",
+      "default_unit": "g",
+      "id": "78932296-f9fa-569a-ac82-f03bc76c9fc8",
+      "name": "Лапша рисовая",
+      "search_name": "лапша рисовая"
+    },
+    {
+      "category_id": "47801739-d0cf-54f2-bb88-fa8e6bad533e",
+      "default_unit": "g",
+      "id": "f8ddf3f4-a794-5a9a-84d1-7fe2bc7ca1fd",
+      "name": "Лапша гречневая",
+      "search_name": "лапша гречневая"
+    },
+    {
+      "category_id": "47801739-d0cf-54f2-bb88-fa8e6bad533e",
+      "default_unit": "g",
+      "id": "4e1a9e6f-a6ad-5340-bac8-decf2c4b82a3",
+      "name": "Лапша удон",
+      "search_name": "лапша удон"
+    },
+    {
+      "category_id": "47801739-d0cf-54f2-bb88-fa8e6bad533e",
+      "default_unit": "g",
+      "id": "9e382cfa-d17f-53b2-b004-3a505a665f7f",
+      "name": "Фунчоза",
+      "search_name": "фунчоза"
+    },
+    {
+      "category_id": "cc74086b-2aef-5e67-a4b4-ae47116401b2",
+      "default_unit": "g",
+      "id": "2407a075-a945-548c-a797-a793d4484c80",
+      "name": "Фасоль",
+      "search_name": "фасоль"
+    },
+    {
+      "category_id": "cc74086b-2aef-5e67-a4b4-ae47116401b2",
+      "default_unit": "g",
+      "id": "d99390a9-602c-5424-8ed0-b2c97487d3fd",
+      "name": "Чечевица",
+      "search_name": "чечевица"
+    },
+    {
+      "category_id": "cc74086b-2aef-5e67-a4b4-ae47116401b2",
+      "default_unit": "g",
+      "id": "32af5a0a-7314-5086-9c4d-a5f268d634b7",
+      "name": "Чечевица красная",
+      "search_name": "чечевица красная"
+    },
+    {
+      "category_id": "cc74086b-2aef-5e67-a4b4-ae47116401b2",
+      "default_unit": "g",
+      "id": "0f346cf0-2a3e-5004-b755-18994e195613",
+      "name": "Нут",
+      "search_name": "нут"
+    },
+    {
+      "category_id": "cc74086b-2aef-5e67-a4b4-ae47116401b2",
+      "default_unit": "g",
+      "id": "7c5912a0-ae5c-5bbc-8e6e-3396e92bebd3",
+      "name": "Горох",
+      "search_name": "горох"
+    },
+    {
+      "category_id": "cc74086b-2aef-5e67-a4b4-ae47116401b2",
+      "default_unit": "g",
+      "id": "229c98d5-2930-53c4-8007-e2764d141ee6",
+      "name": "Тофу",
+      "search_name": "тофу"
+    },
+    {
+      "category_id": "21ade536-4b95-5b1a-9b21-5cb8624210f2",
+      "default_unit": "g",
+      "id": "d444e34f-6fe4-5642-ae3e-ec81ba39a3be",
+      "name": "Мука пшеничная",
+      "search_name": "мука пшеничная"
+    },
+    {
+      "category_id": "21ade536-4b95-5b1a-9b21-5cb8624210f2",
+      "default_unit": "g",
+      "id": "4b90ca34-237b-5fdb-ba1c-476ef565e404",
+      "name": "Мука цельнозерновая",
+      "search_name": "мука цельнозерновая"
+    },
+    {
+      "category_id": "21ade536-4b95-5b1a-9b21-5cb8624210f2",
+      "default_unit": "g",
+      "id": "05829546-41c6-51e8-a98a-cfb4c1926921",
+      "name": "Мука ржаная",
+      "search_name": "мука ржаная"
+    },
+    {
+      "category_id": "21ade536-4b95-5b1a-9b21-5cb8624210f2",
+      "default_unit": "g",
+      "id": "97e62d6e-f9a6-5d5b-890c-11b60267e064",
+      "name": "Мука рисовая",
+      "search_name": "мука рисовая"
+    },
+    {
+      "category_id": "21ade536-4b95-5b1a-9b21-5cb8624210f2",
+      "default_unit": "g",
+      "id": "5b4e1e38-1964-547b-b751-9f102293c44b",
+      "name": "Разрыхлитель",
+      "search_name": "разрыхлитель"
+    },
+    {
+      "category_id": "21ade536-4b95-5b1a-9b21-5cb8624210f2",
+      "default_unit": "g",
+      "id": "837c7258-425c-59f4-929f-4ca2b37b112b",
+      "name": "Дрожжи сухие",
+      "search_name": "дрожжи сухие"
+    },
+    {
+      "category_id": "21ade536-4b95-5b1a-9b21-5cb8624210f2",
+      "default_unit": "g",
+      "id": "84acc7ec-d78b-52e4-b94f-79015e73248f",
+      "name": "Дрожжи свежие",
+      "search_name": "дрожжи свежие"
+    },
+    {
+      "category_id": "21ade536-4b95-5b1a-9b21-5cb8624210f2",
+      "default_unit": "g",
+      "id": "4fc3e7cb-ca1e-57cd-9df8-39484d977f33",
+      "name": "Сода пищевая",
+      "search_name": "сода пищевая"
+    },
+    {
+      "category_id": "21ade536-4b95-5b1a-9b21-5cb8624210f2",
+      "default_unit": "g",
+      "id": "c52694bb-1891-5b38-878f-52609dd0d234",
+      "name": "Крахмал картофельный",
+      "search_name": "крахмал картофельный"
+    },
+    {
+      "category_id": "21ade536-4b95-5b1a-9b21-5cb8624210f2",
+      "default_unit": "g",
+      "id": "03571f3d-c9de-5454-8e5e-579fcd2246fc",
+      "name": "Крахмал кукурузный",
+      "search_name": "крахмал кукурузный"
+    },
+    {
+      "category_id": "21ade536-4b95-5b1a-9b21-5cb8624210f2",
+      "default_unit": "g",
+      "id": "5341b948-9098-5310-9b8c-75de9a178d99",
+      "name": "Желатин",
+      "search_name": "желатин"
+    },
+    {
+      "category_id": "21ade536-4b95-5b1a-9b21-5cb8624210f2",
+      "default_unit": "g",
+      "id": "338d52f8-a208-565a-b39d-7172102dc26f",
+      "name": "Ванильный сахар",
+      "search_name": "ванильный сахар"
+    },
+    {
+      "category_id": "21ade536-4b95-5b1a-9b21-5cb8624210f2",
+      "default_unit": "pinch",
+      "id": "d3b1209f-df24-550b-9d0a-0c53837a20e6",
+      "name": "Ванилин",
+      "search_name": "ванилин"
+    },
+    {
+      "category_id": "21ade536-4b95-5b1a-9b21-5cb8624210f2",
+      "default_unit": "g",
+      "id": "3a38f58b-9e70-5fc5-a467-5e918d0b3194",
+      "name": "Сухари панировочные",
+      "search_name": "сухари панировочные"
+    },
+    {
+      "category_id": "21ade536-4b95-5b1a-9b21-5cb8624210f2",
+      "default_unit": "g",
+      "id": "d0dea0aa-f4fa-59ef-a8ea-ed60fa48c4e3",
+      "name": "Тесто слоёное",
+      "search_name": "тесто слоеное"
+    },
+    {
+      "category_id": "21ade536-4b95-5b1a-9b21-5cb8624210f2",
+      "default_unit": "g",
+      "id": "998da26e-7573-5f1a-bf2d-e885e93791d2",
+      "name": "Тесто дрожжевое",
+      "search_name": "тесто дрожжевое"
+    },
+    {
+      "category_id": "5b0a1f42-a5b8-5b32-98b2-f4f3d288f938",
+      "default_unit": "g",
+      "id": "ba6d0aa2-81df-562f-8b5d-ef3f322ca1eb",
+      "name": "Хлеб белый",
+      "search_name": "хлеб белый"
+    },
+    {
+      "category_id": "5b0a1f42-a5b8-5b32-98b2-f4f3d288f938",
+      "default_unit": "g",
+      "id": "359f32bb-7cfc-56b5-8817-160fcf393a17",
+      "name": "Хлеб ржаной",
+      "search_name": "хлеб ржаной"
+    },
+    {
+      "category_id": "5b0a1f42-a5b8-5b32-98b2-f4f3d288f938",
+      "default_unit": "g",
+      "id": "04601f51-742e-5753-a000-9c49afa7ac88",
+      "name": "Хлеб тостовый",
+      "search_name": "хлеб тостовый"
+    },
+    {
+      "category_id": "5b0a1f42-a5b8-5b32-98b2-f4f3d288f938",
+      "default_unit": "g",
+      "id": "1126c891-ff7a-5bfe-88f0-8d0fb2f3fccd",
+      "name": "Батон",
+      "search_name": "батон"
+    },
+    {
+      "category_id": "5b0a1f42-a5b8-5b32-98b2-f4f3d288f938",
+      "default_unit": "g",
+      "id": "55ccf7f4-6615-50ed-a88f-2041aa95c7ca",
+      "name": "Багет",
+      "search_name": "багет"
+    },
+    {
+      "category_id": "5b0a1f42-a5b8-5b32-98b2-f4f3d288f938",
+      "default_unit": "g",
+      "id": "fc41c49a-faa4-5274-9a7b-1e5c7936db3c",
+      "name": "Лаваш",
+      "search_name": "лаваш"
+    },
+    {
+      "category_id": "5b0a1f42-a5b8-5b32-98b2-f4f3d288f938",
+      "default_unit": "piece",
+      "id": "da1dcff6-438d-5b25-ae33-c5b01b46c3c3",
+      "name": "Тортилья",
+      "search_name": "тортилья"
+    },
+    {
+      "category_id": "5b0a1f42-a5b8-5b32-98b2-f4f3d288f938",
+      "default_unit": "piece",
+      "id": "b9a2f7c9-f482-55d1-9711-9e46abf2d3b5",
+      "name": "Булочки для бургеров",
+      "search_name": "булочки для бургеров"
+    },
+    {
+      "category_id": "5b0a1f42-a5b8-5b32-98b2-f4f3d288f938",
+      "default_unit": "g",
+      "id": "15c552bf-abff-5ab7-a463-27d9639d95ac",
+      "name": "Сухарики",
+      "search_name": "сухарики"
+    },
+    {
+      "category_id": "babce66f-2b5e-52e9-b3a9-60eb1dc16d68",
+      "default_unit": "g",
+      "id": "55aeeef9-f16c-589f-9907-a1e562abe209",
+      "name": "Грецкие орехи",
+      "search_name": "грецкие орехи"
+    },
+    {
+      "category_id": "babce66f-2b5e-52e9-b3a9-60eb1dc16d68",
+      "default_unit": "g",
+      "id": "4dcefd30-280c-5337-921f-df11a0a0b799",
+      "name": "Миндаль",
+      "search_name": "миндаль"
+    },
+    {
+      "category_id": "babce66f-2b5e-52e9-b3a9-60eb1dc16d68",
+      "default_unit": "g",
+      "id": "d192eac9-b0de-5e1e-b782-bc9996e02828",
+      "name": "Фундук",
+      "search_name": "фундук"
+    },
+    {
+      "category_id": "babce66f-2b5e-52e9-b3a9-60eb1dc16d68",
+      "default_unit": "g",
+      "id": "6630a816-6568-55d0-8697-3e346ca11863",
+      "name": "Кешью",
+      "search_name": "кешью"
+    },
+    {
+      "category_id": "babce66f-2b5e-52e9-b3a9-60eb1dc16d68",
+      "default_unit": "g",
+      "id": "16102384-51aa-53d3-9059-abcf1d7446c3",
+      "name": "Арахис",
+      "search_name": "арахис"
+    },
+    {
+      "category_id": "babce66f-2b5e-52e9-b3a9-60eb1dc16d68",
+      "default_unit": "g",
+      "id": "d2ee8f55-8102-5755-b7ff-7b6ffbeef358",
+      "name": "Фисташки",
+      "search_name": "фисташки"
+    },
+    {
+      "category_id": "babce66f-2b5e-52e9-b3a9-60eb1dc16d68",
+      "default_unit": "g",
+      "id": "18e63ee0-2ffa-5162-8096-8c879af7596a",
+      "name": "Кедровые орехи",
+      "search_name": "кедровые орехи"
+    },
+    {
+      "category_id": "babce66f-2b5e-52e9-b3a9-60eb1dc16d68",
+      "default_unit": "g",
+      "id": "483c6458-205c-5b60-b2ac-5f3ab4400147",
+      "name": "Семечки подсолнечные",
+      "search_name": "семечки подсолнечные"
+    },
+    {
+      "category_id": "babce66f-2b5e-52e9-b3a9-60eb1dc16d68",
+      "default_unit": "g",
+      "id": "f30e5a30-093c-5313-9f58-7e380b03bfa3",
+      "name": "Семечки тыквенные",
+      "search_name": "семечки тыквенные"
+    },
+    {
+      "category_id": "babce66f-2b5e-52e9-b3a9-60eb1dc16d68",
+      "default_unit": "g",
+      "id": "f535e184-3232-5857-b5e8-be304afae488",
+      "name": "Семена льна",
+      "search_name": "семена льна"
+    },
+    {
+      "category_id": "babce66f-2b5e-52e9-b3a9-60eb1dc16d68",
+      "default_unit": "g",
+      "id": "efbba560-b437-5c0d-83a1-70790b6b64ef",
+      "name": "Семена чиа",
+      "search_name": "семена чиа"
+    },
+    {
+      "category_id": "babce66f-2b5e-52e9-b3a9-60eb1dc16d68",
+      "default_unit": "g",
+      "id": "15d4dfdf-a938-5bee-86f4-0c59b377580e",
+      "name": "Кунжут",
+      "search_name": "кунжут"
+    },
+    {
+      "category_id": "babce66f-2b5e-52e9-b3a9-60eb1dc16d68",
+      "default_unit": "g",
+      "id": "4150a9e9-f7a2-5816-b1b8-20d48ce2d319",
+      "name": "Мак",
+      "search_name": "мак"
+    },
+    {
+      "category_id": "babce66f-2b5e-52e9-b3a9-60eb1dc16d68",
+      "default_unit": "g",
+      "id": "d34e4f94-c199-58b3-a513-9e3bddd284f0",
+      "name": "Кокосовая стружка",
+      "search_name": "кокосовая стружка"
+    },
+    {
+      "category_id": "111a608a-2124-576d-bd64-3e0d0c8175eb",
+      "default_unit": "ml",
+      "id": "d8ea9302-2f9d-5be8-b03d-2b91cbf3077b",
+      "name": "Масло подсолнечное",
+      "search_name": "масло подсолнечное"
+    },
+    {
+      "category_id": "111a608a-2124-576d-bd64-3e0d0c8175eb",
+      "default_unit": "ml",
+      "id": "b879e3e9-160f-5b64-a668-a29ea2f9beea",
+      "name": "Масло оливковое",
+      "search_name": "масло оливковое"
+    },
+    {
+      "category_id": "111a608a-2124-576d-bd64-3e0d0c8175eb",
+      "default_unit": "g",
+      "id": "7928dc9d-a4b0-5c22-b492-24c4a12a7648",
+      "name": "Маргарин",
+      "search_name": "маргарин"
+    },
+    {
+      "category_id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "default_unit": "ml",
+      "id": "f770ff22-1158-5a92-bfdc-4d72bc5800a2",
+      "name": "Соевый соус",
+      "search_name": "соевый соус"
+    },
+    {
+      "category_id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "default_unit": "g",
+      "id": "ab191e88-0201-5bd1-9547-ca190ea8b076",
+      "name": "Томатная паста",
+      "search_name": "томатная паста"
+    },
+    {
+      "category_id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "default_unit": "g",
+      "id": "a05779e2-6f80-58d7-b2f1-210a1594ebb4",
+      "name": "Томатный соус",
+      "search_name": "томатный соус"
+    },
+    {
+      "category_id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "default_unit": "g",
+      "id": "d9a2cf09-c313-5773-a331-e29adcd5b0c5",
+      "name": "Кетчуп",
+      "search_name": "кетчуп"
+    },
+    {
+      "category_id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "default_unit": "g",
+      "id": "b3f956f0-61d6-53fe-a0ea-f8ab511943aa",
+      "name": "Майонез",
+      "search_name": "майонез"
+    },
+    {
+      "category_id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "default_unit": "g",
+      "id": "cbff8c4f-6539-5766-86b8-92cf12ac36a9",
+      "name": "Горчица",
+      "search_name": "горчица"
+    },
+    {
+      "category_id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "default_unit": "g",
+      "id": "4096226d-1dfa-5b44-b698-ecb4c6ec8a23",
+      "name": "Горчица зернистая",
+      "search_name": "горчица зернистая"
+    },
+    {
+      "category_id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "default_unit": "g",
+      "id": "75d8604b-21de-5d4f-859d-4e4987d8e8ae",
+      "name": "Хрен",
+      "search_name": "хрен"
+    },
+    {
+      "category_id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "default_unit": "g",
+      "id": "33bc7393-3b54-5762-97c3-bd7533b5f340",
+      "name": "Аджика",
+      "search_name": "аджика"
+    },
+    {
+      "category_id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "default_unit": "g",
+      "id": "90f088d5-e808-5036-9260-706d38bdeb6d",
+      "name": "Соус песто",
+      "search_name": "соус песто"
+    },
+    {
+      "category_id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "default_unit": "ml",
+      "id": "6ddcc833-57ea-51ed-8425-c71bc311492b",
+      "name": "Соус терияки",
+      "search_name": "соус терияки"
+    },
+    {
+      "category_id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "default_unit": "ml",
+      "id": "c9f2b78c-d534-5a0a-a34d-f957c9f693a1",
+      "name": "Соус чили",
+      "search_name": "соус чили"
+    },
+    {
+      "category_id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "default_unit": "g",
+      "id": "5daa548b-e109-58ca-b940-0e8fede3ca47",
+      "name": "Хумус",
+      "search_name": "хумус"
+    },
+    {
+      "category_id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "default_unit": "ml",
+      "id": "a0f05af9-7990-57b1-8ed9-9f0c8824d402",
+      "name": "Уксус столовый",
+      "search_name": "уксус столовый"
+    },
+    {
+      "category_id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "default_unit": "ml",
+      "id": "732d442e-32d2-5ceb-b397-ff9af2c01d7f",
+      "name": "Уксус яблочный",
+      "search_name": "уксус яблочный"
+    },
+    {
+      "category_id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "default_unit": "ml",
+      "id": "431909e8-f9d8-5a2a-8379-533355e98c66",
+      "name": "Уксус бальзамический",
+      "search_name": "уксус бальзамический"
+    },
+    {
+      "category_id": "d7ab4ce1-fad2-5ee7-8584-cf67f777d959",
+      "default_unit": "ml",
+      "id": "17141806-3289-5bf0-bee2-c81a50be17b1",
+      "name": "Уксус рисовый",
+      "search_name": "уксус рисовый"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "to_taste",
+      "id": "fb314eb1-a1e3-5fa9-be6e-13d45a3540cf",
+      "name": "Соль",
+      "search_name": "соль"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "pinch",
+      "id": "da397b1e-2694-5082-92ae-9090fa4b8881",
+      "name": "Перец чёрный молотый",
+      "search_name": "перец черный молотый"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "piece",
+      "id": "fa7cee46-f5b7-5d9b-9f97-4a89c0253e7e",
+      "name": "Перец чёрный горошком",
+      "search_name": "перец черный горошком"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "pinch",
+      "id": "505f7865-4b98-52be-8d88-8ab398680a44",
+      "name": "Перец красный молотый",
+      "search_name": "перец красный молотый"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "tsp",
+      "id": "9a9a4ddb-a091-567a-945b-885947666584",
+      "name": "Паприка",
+      "search_name": "паприка"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "piece",
+      "id": "c15dc439-e86f-5e37-a2e0-96d19e9005fb",
+      "name": "Лавровый лист",
+      "search_name": "лавровый лист"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "tsp",
+      "id": "a093f454-d7df-5ee5-816f-208115a0783f",
+      "name": "Корица",
+      "search_name": "корица"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "tsp",
+      "id": "6ccfd9a9-2d47-5faf-b313-5efe2dc5b5eb",
+      "name": "Куркума",
+      "search_name": "куркума"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "tsp",
+      "id": "27fd9566-fe8b-5e5c-80a1-d092a7077d15",
+      "name": "Зира",
+      "search_name": "зира"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "tsp",
+      "id": "8a7ba2af-9e27-55b6-a0d2-41b7536648fc",
+      "name": "Кориандр",
+      "search_name": "кориандр"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "tsp",
+      "id": "bf98b747-2a11-5fc7-8918-c098e10c4393",
+      "name": "Имбирь молотый",
+      "search_name": "имбирь молотый"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "tsp",
+      "id": "2419ebd7-a4ae-5c2c-b329-1d8bb05119eb",
+      "name": "Чеснок сушёный",
+      "search_name": "чеснок сушеный"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "tsp",
+      "id": "c5c81725-a4b4-54d2-8a73-4f22c8f1a6cd",
+      "name": "Укроп сушёный",
+      "search_name": "укроп сушеный"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "tsp",
+      "id": "40f8a1b7-fb18-5b7e-90a9-a8a1b54ee2db",
+      "name": "Базилик сушёный",
+      "search_name": "базилик сушеный"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "tsp",
+      "id": "274fc9d9-22f9-512c-acaa-7fcfd3a8da87",
+      "name": "Орегано",
+      "search_name": "орегано"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "pinch",
+      "id": "3b0cd347-f34c-549f-9c3c-4e3ccca80aea",
+      "name": "Мускатный орех",
+      "search_name": "мускатный орех"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "piece",
+      "id": "d9ed0eff-7be1-54b2-9e3b-916da3a481c3",
+      "name": "Гвоздика",
+      "search_name": "гвоздика"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "tsp",
+      "id": "a9816482-f8d8-548d-b18c-67bd3d5484e0",
+      "name": "Кардамон",
+      "search_name": "кардамон"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "tsp",
+      "id": "e829bdc6-8485-5839-9f58-3902b2f65588",
+      "name": "Прованские травы",
+      "search_name": "прованские травы"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "tsp",
+      "id": "cc70d8ca-f907-53d1-9c52-b64d2eb49273",
+      "name": "Хмели-сунели",
+      "search_name": "хмели-сунели"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "tsp",
+      "id": "ccf5681f-52ec-5efe-9e1f-7bd0aebeb532",
+      "name": "Карри",
+      "search_name": "карри"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "tsp",
+      "id": "08858457-3839-515b-ba6f-6b7d9443dd90",
+      "name": "Приправа для курицы",
+      "search_name": "приправа для курицы"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "tsp",
+      "id": "31d07eb2-769d-5a10-b78f-a38c829d3582",
+      "name": "Приправа для плова",
+      "search_name": "приправа для плова"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "g",
+      "id": "a83acaca-eb52-5587-bf04-26cfea93f555",
+      "name": "Лимонная кислота",
+      "search_name": "лимонная кислота"
+    },
+    {
+      "category_id": "6482af12-bd43-58c7-98ea-3488c9715249",
+      "default_unit": "piece",
+      "id": "2e80c8bb-400b-5d53-a906-e2c0199e16de",
+      "name": "Бульонный кубик",
+      "search_name": "бульонный кубик"
+    },
+    {
+      "category_id": "16fd5548-4014-5234-9881-caa81a841c04",
+      "default_unit": "g",
+      "id": "2908dd62-cdf5-5c8b-8d41-24f0f5c56cf3",
+      "name": "Сахар",
+      "search_name": "сахар"
+    },
+    {
+      "category_id": "16fd5548-4014-5234-9881-caa81a841c04",
+      "default_unit": "g",
+      "id": "cd0027f7-69fc-51ea-bb68-0b4a304fea2a",
+      "name": "Сахар тростниковый",
+      "search_name": "сахар тростниковый"
+    },
+    {
+      "category_id": "16fd5548-4014-5234-9881-caa81a841c04",
+      "default_unit": "g",
+      "id": "4408b463-ea78-5519-8064-e10bf453f0e0",
+      "name": "Сахарная пудра",
+      "search_name": "сахарная пудра"
+    },
+    {
+      "category_id": "16fd5548-4014-5234-9881-caa81a841c04",
+      "default_unit": "g",
+      "id": "54053c90-9d9e-5345-9226-920c70d3fdd9",
+      "name": "Сахарозаменитель",
+      "search_name": "сахарозаменитель"
+    },
+    {
+      "category_id": "16fd5548-4014-5234-9881-caa81a841c04",
+      "default_unit": "g",
+      "id": "5ddc20a0-4ed0-5c7a-a09e-e0f80cbc2a63",
+      "name": "Мёд",
+      "search_name": "мед"
+    },
+    {
+      "category_id": "16fd5548-4014-5234-9881-caa81a841c04",
+      "default_unit": "g",
+      "id": "5e7d1624-c777-5232-96f7-17477f171c93",
+      "name": "Шоколад",
+      "search_name": "шоколад"
+    },
+    {
+      "category_id": "16fd5548-4014-5234-9881-caa81a841c04",
+      "default_unit": "g",
+      "id": "8df3b62c-f51d-5638-9aef-9a3c73342327",
+      "name": "Какао",
+      "search_name": "какао"
+    },
+    {
+      "category_id": "16fd5548-4014-5234-9881-caa81a841c04",
+      "default_unit": "g",
+      "id": "93d3474f-5c34-5f6c-9c5a-64044117a731",
+      "name": "Варенье",
+      "search_name": "варенье"
+    },
+    {
+      "category_id": "16fd5548-4014-5234-9881-caa81a841c04",
+      "default_unit": "g",
+      "id": "23fdb20d-18e0-54a6-bcdf-f00a9d206a3a",
+      "name": "Джем",
+      "search_name": "джем"
+    },
+    {
+      "category_id": "16fd5548-4014-5234-9881-caa81a841c04",
+      "default_unit": "g",
+      "id": "fcd20c4b-f53b-57f8-8582-4f79508bb188",
+      "name": "Печенье",
+      "search_name": "печенье"
+    },
+    {
+      "category_id": "16fd5548-4014-5234-9881-caa81a841c04",
+      "default_unit": "g",
+      "id": "0b62d602-b0b0-5f49-bb49-ae277431535f",
+      "name": "Шоколадная паста",
+      "search_name": "шоколадная паста"
+    },
+    {
+      "category_id": "16fd5548-4014-5234-9881-caa81a841c04",
+      "default_unit": "g",
+      "id": "0f442df6-abba-5f5f-bae9-b89ce8888b3b",
+      "name": "Мороженое",
+      "search_name": "мороженое"
+    },
+    {
+      "category_id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "default_unit": "g",
+      "id": "07fa52aa-04ab-5dfd-9dac-514cd818be3c",
+      "name": "Помидоры в собственном соку",
+      "search_name": "помидоры в собственном соку"
+    },
+    {
+      "category_id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "default_unit": "g",
+      "id": "5e662fbe-71c6-5cff-b3e4-2e49dcb0d0e1",
+      "name": "Кукуруза консервированная",
+      "search_name": "кукуруза консервированная"
+    },
+    {
+      "category_id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "default_unit": "g",
+      "id": "c1cf5c56-72db-5e3d-a0f3-31d9f787a529",
+      "name": "Горошек консервированный",
+      "search_name": "горошек консервированный"
+    },
+    {
+      "category_id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "default_unit": "g",
+      "id": "4022cc9d-8d00-567d-94e8-257bbb66da5e",
+      "name": "Фасоль консервированная",
+      "search_name": "фасоль консервированная"
+    },
+    {
+      "category_id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "default_unit": "g",
+      "id": "ddd7372f-dbe5-5d84-8a12-36d80c279c5d",
+      "name": "Огурцы солёные",
+      "search_name": "огурцы соленые"
+    },
+    {
+      "category_id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "default_unit": "g",
+      "id": "920c0149-d98b-59e3-92de-ba6fc87a1228",
+      "name": "Огурцы маринованные",
+      "search_name": "огурцы маринованные"
+    },
+    {
+      "category_id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "default_unit": "g",
+      "id": "acdad2e3-e572-51da-9c07-cf8dfe10ed5f",
+      "name": "Капуста квашеная",
+      "search_name": "капуста квашеная"
+    },
+    {
+      "category_id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "default_unit": "g",
+      "id": "3b4554a2-f242-5912-8aa2-5a6f469e741e",
+      "name": "Морская капуста",
+      "search_name": "морская капуста"
+    },
+    {
+      "category_id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "default_unit": "g",
+      "id": "e5a9c5ef-6014-5d4d-9412-389b13e48a20",
+      "name": "Маслины",
+      "search_name": "маслины"
+    },
+    {
+      "category_id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "default_unit": "g",
+      "id": "64218afe-eae1-5cb0-835a-2d2122c75f36",
+      "name": "Оливки",
+      "search_name": "оливки"
+    },
+    {
+      "category_id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "default_unit": "g",
+      "id": "5a6879b6-9d89-5feb-aff4-9641480ba2ac",
+      "name": "Тунец консервированный",
+      "search_name": "тунец консервированный"
+    },
+    {
+      "category_id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "default_unit": "g",
+      "id": "b94be043-aa7f-530f-a385-e49d7797bdd8",
+      "name": "Сайра консервированная",
+      "search_name": "сайра консервированная"
+    },
+    {
+      "category_id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "default_unit": "g",
+      "id": "8d786f96-1a59-54ae-b6ea-779e64f32ed2",
+      "name": "Шпроты",
+      "search_name": "шпроты"
+    },
+    {
+      "category_id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "default_unit": "g",
+      "id": "a2c42b8d-412a-5291-afa6-35f60670eb44",
+      "name": "Печень трески",
+      "search_name": "печень трески"
+    },
+    {
+      "category_id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "default_unit": "g",
+      "id": "8889134a-b0b8-528f-8990-6401ea11892a",
+      "name": "Ананас консервированный",
+      "search_name": "ананас консервированный"
+    },
+    {
+      "category_id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "default_unit": "g",
+      "id": "e809c989-e209-5fcd-b83f-ddd4cc73de9c",
+      "name": "Тушёнка",
+      "search_name": "тушенка"
+    },
+    {
+      "category_id": "dec2f00c-61bd-53d3-bb47-4247bb853ebd",
+      "default_unit": "ml",
+      "id": "48171969-4d73-5492-8bff-7147f06e7e65",
+      "name": "Кокосовое молоко",
+      "search_name": "кокосовое молоко"
+    },
+    {
+      "category_id": "303c43a4-8f9f-539c-8fed-09387c6335b8",
+      "default_unit": "ml",
+      "id": "7ca7027d-9baa-5145-a059-531e20170c97",
+      "name": "Вода",
+      "search_name": "вода"
+    },
+    {
+      "category_id": "303c43a4-8f9f-539c-8fed-09387c6335b8",
+      "default_unit": "ml",
+      "id": "b0a25883-7870-524c-8027-fc7cf4028a21",
+      "name": "Бульон",
+      "search_name": "бульон"
+    },
+    {
+      "category_id": "303c43a4-8f9f-539c-8fed-09387c6335b8",
+      "default_unit": "ml",
+      "id": "e1f9bc0e-e538-5399-a96b-18e6e7815464",
+      "name": "Овсяное молоко",
+      "search_name": "овсяное молоко"
+    },
+    {
+      "category_id": "303c43a4-8f9f-539c-8fed-09387c6335b8",
+      "default_unit": "ml",
+      "id": "d2030ddf-aa0a-5a0d-85c6-f5f48bb3225a",
+      "name": "Сок апельсиновый",
+      "search_name": "сок апельсиновый"
+    },
+    {
+      "category_id": "303c43a4-8f9f-539c-8fed-09387c6335b8",
+      "default_unit": "ml",
+      "id": "3ebb62df-1cd9-5820-a0cb-3ae9daf8ce86",
+      "name": "Сок томатный",
+      "search_name": "сок томатный"
+    },
+    {
+      "category_id": "303c43a4-8f9f-539c-8fed-09387c6335b8",
+      "default_unit": "ml",
+      "id": "f677bcc0-10d5-5ec5-87ba-ec2540ac0328",
+      "name": "Квас",
+      "search_name": "квас"
+    },
+    {
+      "category_id": "303c43a4-8f9f-539c-8fed-09387c6335b8",
+      "default_unit": "ml",
+      "id": "a63da2a0-5fa4-5a02-9828-7fe657685d8e",
+      "name": "Вода минеральная",
+      "search_name": "вода минеральная"
+    },
+    {
+      "category_id": "303c43a4-8f9f-539c-8fed-09387c6335b8",
+      "default_unit": "ml",
+      "id": "74a06290-808d-53bf-848b-00fb78895971",
+      "name": "Сок яблочный",
+      "search_name": "сок яблочный"
+    },
+    {
+      "category_id": "303c43a4-8f9f-539c-8fed-09387c6335b8",
+      "default_unit": "ml",
+      "id": "ec37ec5f-c31b-5ac5-a677-094fb09c7b5b",
+      "name": "Морс",
+      "search_name": "морс"
+    },
+    {
+      "category_id": "303c43a4-8f9f-539c-8fed-09387c6335b8",
+      "default_unit": "g",
+      "id": "af4a9a03-13a2-521f-9a58-232129fa0a78",
+      "name": "Чай зелёный",
+      "search_name": "чай зеленый"
+    },
+    {
+      "category_id": "303c43a4-8f9f-539c-8fed-09387c6335b8",
+      "default_unit": "g",
+      "id": "1721ddbb-d719-5fb7-b332-409bc3ce3f91",
+      "name": "Чай",
+      "search_name": "чай"
+    },
+    {
+      "category_id": "303c43a4-8f9f-539c-8fed-09387c6335b8",
+      "default_unit": "g",
+      "id": "e5abd68d-3e5c-5f38-b792-ac46a46c3cda",
+      "name": "Кофе",
+      "search_name": "кофе"
+    },
+    {
+      "category_id": "3c73d59c-40e6-5048-b980-3d51277c47b7",
+      "default_unit": "g",
+      "id": "0a1c27ce-e636-5f3f-9ee4-c9a3cfeb7032",
+      "name": "Пельмени",
+      "search_name": "пельмени"
+    },
+    {
+      "category_id": "3c73d59c-40e6-5048-b980-3d51277c47b7",
+      "default_unit": "piece",
+      "id": "9f142c0a-b69b-51bf-8264-6028dfb7a467",
+      "name": "Нори",
+      "search_name": "нори"
+    }
+  ]
+}

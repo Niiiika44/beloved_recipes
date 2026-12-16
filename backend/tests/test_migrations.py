@@ -1,4 +1,6 @@
+import ast
 import asyncio
+import json
 import re
 import shutil
 import uuid
@@ -32,6 +34,9 @@ EXPECTED_TABLES = {
     "password_credentials",
     "email_jobs",
     "idempotency_keys",
+    "ingredient_categories",
+    "ingredients",
+    "ingredient_aliases",
 }
 REVISION_BEFORE_IDENTITIES = "0001"
 REVISION_BEFORE_NICKNAMES = "0002"
@@ -42,6 +47,9 @@ REVISION_BEFORE_GOOGLE_LINKED = "0006"
 REVISION_BEFORE_OWNER_ROLE = "0007"
 REVISION_BEFORE_INVITE_EMAIL_DROP = "0008"
 REVISION_BEFORE_IDEMPOTENCY_KEYS = "0009"
+REVISION_BEFORE_CATALOG = "0010"
+REVISION_BEFORE_SEED = "0011"
+SEED_SNAPSHOT = ALEMBIC_DIR / "versions" / "data" / "0012_ingredients.json"
 PASSWORD_HASH = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo"
 
 
@@ -80,7 +88,10 @@ async def _restores_head(_fresh_engine: None) -> AsyncIterator[None]:
     yield
 
     async with get_engine().begin() as connection:
-        await connection.execute(text("TRUNCATE users, workspaces CASCADE"))
+        await connection.execute(text("DELETE FROM workspaces"))
+        await connection.execute(text("DELETE FROM users"))
+        if "released_nicknames" in await _tables(connection):
+            await connection.execute(text("DELETE FROM released_nicknames"))
     await _migrate(command.upgrade, "head")
 
 
@@ -1447,3 +1458,326 @@ async def test_downgrade_drops_idempotency_keys_and_keeps_users() -> None:
         )
     assert "idempotency_keys" not in tables
     assert kept == "keeper@example.com"
+
+
+async def _new_ingredient(
+    connection: AsyncConnection,
+    name: str,
+    workspace_id: uuid.UUID | None = None,
+    category_id: uuid.UUID | None = None,
+    created_by: uuid.UUID | None = None,
+) -> uuid.UUID:
+    identifier = uuid.uuid7()
+    await connection.execute(
+        text(
+            "INSERT INTO ingredients"
+            " (id, name, search_name, workspace_id, category_id, created_by)"
+            " VALUES (:id, :name, :name, :workspace, :category, :author)"
+        ),
+        {
+            "id": identifier,
+            "name": name,
+            "workspace": workspace_id,
+            "category": category_id,
+            "author": created_by,
+        },
+    )
+    return identifier
+
+
+async def _new_alias(connection: AsyncConnection, ingredient_id: uuid.UUID, alias: str) -> None:
+    await connection.execute(
+        text(
+            "INSERT INTO ingredient_aliases (ingredient_id, alias, search_alias)"
+            " VALUES (:ingredient, :alias, :alias)"
+        ),
+        {"ingredient": ingredient_id, "alias": alias},
+    )
+
+
+def _ordered(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return sorted(rows, key=lambda row: json.dumps(row, sort_keys=True))
+
+
+def _expected_seed() -> dict[str, list[dict[str, Any]]]:
+    snapshot = json.loads(SEED_SNAPSHOT.read_text(encoding="utf-8"))
+    return {kind: _ordered(rows) for kind, rows in snapshot.items()}
+
+
+async def _stored_seed(connection: AsyncConnection) -> dict[str, list[dict[str, Any]]]:
+    queries = {
+        "categories": "SELECT id::text, name, parent_id::text, position FROM ingredient_categories",
+        "ingredients": (
+            "SELECT id::text, name, search_name, category_id::text, default_unit::text"
+            " FROM ingredients WHERE workspace_id IS NULL"
+        ),
+        "aliases": "SELECT ingredient_id::text, alias, search_alias FROM ingredient_aliases",
+    }
+    stored = {}
+    for kind, query in queries.items():
+        rows = await connection.execute(text(query))
+        stored[kind] = _ordered([dict(row) for row in rows.mappings()])
+    return stored
+
+
+async def _revision(connection: AsyncConnection) -> str:
+    return str(await connection.scalar(text("SELECT version_num FROM alembic_version")))
+
+
+async def test_unit_stores_values_in_the_agreed_order() -> None:
+    async with get_engine().connect() as connection:
+        rows = await connection.execute(text("SELECT unnest(enum_range(NULL::unit))::text"))
+
+    assert [row[0] for row in rows] == [
+        "g",
+        "kg",
+        "ml",
+        "l",
+        "tsp",
+        "tbsp",
+        "piece",
+        "pinch",
+        "to_taste",
+    ]
+
+
+async def test_ingredient_search_keys_do_not_depend_on_the_database_collation() -> None:
+    async with get_engine().connect() as connection:
+        rows = await connection.execute(
+            text(
+                "SELECT table_name || '.' || column_name, collation_name"
+                " FROM information_schema.columns"
+                " WHERE table_name IN ('ingredients', 'ingredient_aliases')"
+                " AND column_name IN ('search_name', 'search_alias')"
+            )
+        )
+        collations = {row[0]: row[1] for row in rows}
+
+    assert collations == {
+        "ingredients.search_name": "C",
+        "ingredient_aliases.search_alias": "C",
+    }
+
+
+async def test_catalog_foreign_keys_have_agreed_delete_rules() -> None:
+    async with get_engine().connect() as connection:
+        rows = await connection.execute(
+            text(
+                "SELECT conname, confdeltype::text FROM pg_constraint WHERE contype = 'f'"
+                " AND conrelid IN ('ingredient_categories'::regclass, 'ingredients'::regclass,"
+                " 'ingredient_aliases'::regclass)"
+            )
+        )
+        rules = {row[0]: row[1] for row in rows}
+
+    assert rules == {
+        "ingredient_categories_parent_id_fkey": "r",
+        "ingredients_category_id_fkey": "r",
+        "ingredients_workspace_id_fkey": "c",
+        "ingredients_created_by_fkey": "n",
+        "ingredient_aliases_ingredient_id_fkey": "c",
+    }
+
+
+async def test_global_ingredient_name_is_unique() -> None:
+    async with get_engine().connect() as connection:
+        await _new_ingredient(connection, "репа")
+
+        with pytest.raises(IntegrityError, match="ingredients_global_search_name_key"):
+            await _new_ingredient(connection, "репа")
+
+
+async def test_local_ingredient_name_is_unique_within_its_workspace() -> None:
+    async with get_engine().connect() as connection:
+        workspace_id = await _new_workspace(connection)
+        await _new_ingredient(connection, "кимчи", workspace_id)
+
+        with pytest.raises(IntegrityError, match="ingredients_local_search_name_key"):
+            await _new_ingredient(connection, "кимчи", workspace_id)
+
+
+async def test_workspaces_may_have_local_ingredients_with_one_name() -> None:
+    async with get_engine().connect() as connection:
+        first = await _new_workspace(connection)
+        second = await _new_workspace(connection)
+        await _new_ingredient(connection, "кимчи", first)
+        await _new_ingredient(connection, "кимчи", second)
+
+        count = await connection.scalar(
+            text("SELECT count(*) FROM ingredients WHERE search_name = 'кимчи'")
+        )
+
+    assert count == 2
+
+
+async def test_alias_leads_to_one_ingredient() -> None:
+    async with get_engine().connect() as connection:
+        first = await _new_ingredient(connection, "репа")
+        second = await _new_ingredient(connection, "брюква")
+        await _new_alias(connection, first, "корнеплод")
+
+        with pytest.raises(IntegrityError, match="ingredient_aliases_search_alias_key"):
+            await _new_alias(connection, second, "корнеплод")
+
+
+async def test_deleting_workspace_removes_its_ingredients_and_keeps_the_seed() -> None:
+    async with get_engine().connect() as connection:
+        workspace_id = await _new_workspace(connection)
+        await _new_ingredient(connection, "кимчи", workspace_id)
+
+        await connection.execute(
+            text("DELETE FROM workspaces WHERE id = :id"), {"id": workspace_id}
+        )
+
+        local = await connection.scalar(
+            text("SELECT count(*) FROM ingredients WHERE workspace_id IS NOT NULL")
+        )
+        stored = await _stored_seed(connection)
+
+    assert local == 0
+    assert stored == _expected_seed()
+
+
+async def test_deleting_author_keeps_the_ingredient() -> None:
+    async with get_engine().connect() as connection:
+        user_id = await _new_user(connection, "author@example.com")
+        workspace_id = await _new_workspace(connection)
+        ingredient_id = await _new_ingredient(connection, "кимчи", workspace_id, created_by=user_id)
+
+        await connection.execute(text("DELETE FROM users WHERE id = :id"), {"id": user_id})
+
+        rows = await connection.execute(
+            text("SELECT name, created_by FROM ingredients WHERE id = :id"), {"id": ingredient_id}
+        )
+        left = [tuple(row) for row in rows]
+
+    assert left == [("кимчи", None)]
+
+
+async def test_database_has_exactly_the_seed_of_the_snapshot() -> None:
+    async with get_engine().connect() as connection:
+        stored = await _stored_seed(connection)
+
+    assert stored == _expected_seed()
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_repeated_seed_repairs_damaged_rows_without_duplicates() -> None:
+    async with get_engine().begin() as connection:
+        for statement in (
+            "UPDATE ingredients SET name = 'X', default_unit = NULL, category_id = NULL,"
+            " updated_at = '2026-01-01T00:00:00Z' WHERE search_name = 'картофель'",
+            "DELETE FROM ingredients WHERE search_name = 'морковь'",
+            "UPDATE ingredient_categories SET name = 'Y', position = 99 WHERE name = 'Грибы'",
+            "UPDATE ingredient_aliases SET alias = 'Z' WHERE search_alias = 'картошка'",
+        ):
+            changed = await connection.execute(text(statement))
+            assert changed.rowcount == 1
+    await _migrate(command.stamp, REVISION_BEFORE_SEED)
+
+    await _migrate(command.upgrade, "head")
+
+    async with get_engine().connect() as connection:
+        stored = await _stored_seed(connection)
+        repaired_now = await connection.scalar(
+            text(
+                "SELECT updated_at > now() - interval '1 hour' FROM ingredients"
+                " WHERE search_name = 'картофель'"
+            )
+        )
+    assert stored == _expected_seed()
+    assert repaired_now is True
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_seed_downgrade_removes_only_the_seed() -> None:
+    category_id = uuid.uuid7()
+    async with get_engine().begin() as connection:
+        await connection.execute(
+            text("INSERT INTO ingredient_categories (id, name) VALUES (:id, 'Позже')"),
+            {"id": category_id},
+        )
+        await _new_ingredient(connection, "репа", category_id=category_id)
+
+    await _migrate(command.downgrade, REVISION_BEFORE_SEED)
+
+    async with get_engine().begin() as connection:
+        stored = await _stored_seed(connection)
+        await connection.execute(text("DELETE FROM ingredients"))
+        await connection.execute(text("DELETE FROM ingredient_categories"))
+    assert [row["name"] for row in stored["ingredients"]] == ["репа"]
+    assert [row["name"] for row in stored["categories"]] == ["Позже"]
+    assert stored["aliases"] == []
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_seed_downgrade_refuses_while_local_ingredients_exist() -> None:
+    async with get_engine().begin() as connection:
+        workspace_id = await _new_workspace(connection)
+        category_id = await connection.scalar(
+            text("SELECT id FROM ingredient_categories WHERE name = 'Соусы'")
+        )
+        await _new_ingredient(connection, "кимчи", workspace_id, category_id)
+
+    with pytest.raises(RuntimeError, match="Cannot downgrade: 1 local ingredients still exist"):
+        await _migrate(command.downgrade, REVISION_BEFORE_SEED)
+
+    get_engine.cache_clear()
+    get_session_factory.cache_clear()
+    async with get_engine().connect() as connection:
+        revision = await _revision(connection)
+        stored = await _stored_seed(connection)
+        local = await connection.scalar(
+            text("SELECT name FROM ingredients WHERE workspace_id IS NOT NULL")
+        )
+    assert revision == ScriptDirectory.from_config(_config()).get_current_head()
+    assert stored == _expected_seed()
+    assert local == "кимчи"
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_downgrade_before_catalog_removes_tables_and_the_unit_type() -> None:
+    await _migrate(command.downgrade, REVISION_BEFORE_CATALOG)
+
+    async with get_engine().connect() as connection:
+        tables = await _tables(connection)
+        unit_left = await _type_exists(connection, "unit")
+    assert not {"ingredient_categories", "ingredients", "ingredient_aliases"} & tables
+    assert not unit_left
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_catalog_downgrade_refuses_only_while_local_ingredients_exist() -> None:
+    await _migrate(command.downgrade, REVISION_BEFORE_SEED)
+    async with get_engine().begin() as connection:
+        workspace_id = await _new_workspace(connection)
+        await _new_ingredient(connection, "кимчи", workspace_id)
+        await _new_ingredient(connection, "репа")
+
+    with pytest.raises(RuntimeError, match="Cannot downgrade: 1 local"):
+        await _migrate(command.downgrade, REVISION_BEFORE_CATALOG)
+
+    get_engine.cache_clear()
+    get_session_factory.cache_clear()
+    async with get_engine().begin() as connection:
+        revision = await _revision(connection)
+        names = await connection.execute(text("SELECT name FROM ingredients ORDER BY name"))
+        kept = {row[0] for row in names}
+        await connection.execute(text("DELETE FROM ingredients"))
+    assert revision == REVISION_BEFORE_SEED
+    assert kept == {"кимчи", "репа"}
+
+
+def test_migrations_do_not_import_the_application() -> None:
+    importing = sorted(
+        path.name
+        for path in (ALEMBIC_DIR / "versions").glob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if (isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "app")
+        or (
+            isinstance(node, ast.Import)
+            and any(alias.name.split(".")[0] == "app" for alias in node.names)
+        )
+    )
+
+    assert importing == []

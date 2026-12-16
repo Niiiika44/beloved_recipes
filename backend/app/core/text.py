@@ -25,3 +25,7 @@ def line_problem(line: str, max_length: int) -> LineProblem | None:
     if has_control_characters(line, allowed=ALLOWED_FORMAT_CHARACTERS):
         return "bad_characters"
     return None
+
+
+def search_key(raw: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", raw).casefold().replace("ё", "е").split())

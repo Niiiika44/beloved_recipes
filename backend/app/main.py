@@ -16,6 +16,7 @@ from app.core.db import dispose_engine, get_session_factory
 from app.core.logging import configure_logging
 from app.core.middleware import request_context
 from app.core.redis import close_redis, get_redis
+from app.modules.catalog.routes.router import router as catalog_router
 from app.modules.identity.infrastructure.argon2_password_hasher import Argon2PasswordHasher
 from app.modules.identity.infrastructure.google_oidc_provider import (
     GOOGLE_TIMEOUT_SECONDS,
@@ -77,6 +78,7 @@ def create_app() -> FastAPI:
     app.include_router(api_router)
     app.include_router(health_router)
     api_router.include_router(identity_router)
+    api_router.include_router(catalog_router)
     return app
 
 

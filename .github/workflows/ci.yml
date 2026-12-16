@@ -79,7 +79,7 @@ jobs:
         run: uv sync --locked --all-extras --dev
 
       - name: Mypy typechecks
-        run: uv run mypy app tests --strict
+        run: uv run mypy app tests scripts --strict
 
   test:
     runs-on: ubuntu-latest
