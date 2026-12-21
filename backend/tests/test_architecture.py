@@ -116,6 +116,38 @@ def test_routes_reach_infrastructure_only_through_dependencies(module: str) -> N
     assert _violations(files, (f"app.modules.{module}.infrastructure",)) == {}
 
 
+PUBLIC_TO_ALL_LAYERS = ("service", "domain.enums")
+PUBLIC_TO_ROUTES = (*PUBLIC_TO_ALL_LAYERS, "routes.dependencies")
+
+
+def _foreign_imports(module: str, layer: str, public: Iterable[str]) -> dict[str, list[str]]:
+    others = [name for name in MODULE_NAMES if name != module]
+    allowed = [f"app.modules.{other}.{part}" for other in others for part in public]
+    foreign = [f"app.modules.{other}" for other in others]
+    return {
+        path: closed
+        for path, names in _violations(_layer_files(module, layer), foreign).items()
+        if (closed := [name for name in names if not _matches(name, allowed)])
+    }
+
+
+@pytest.mark.parametrize("module", MODULE_NAMES)
+@pytest.mark.parametrize(
+    ("layer", "public"),
+    [
+        ("domain", ()),
+        ("service", PUBLIC_TO_ALL_LAYERS),
+        ("infrastructure", PUBLIC_TO_ALL_LAYERS),
+        ("routes", PUBLIC_TO_ROUTES),
+    ],
+    ids=["domain", "service", "infrastructure", "routes"],
+)
+def test_modules_reach_each_other_only_through_public_parts(
+    module: str, layer: str, public: tuple[str, ...]
+) -> None:
+    assert _foreign_imports(module, layer, public) == {}
+
+
 def _repository_files(module: str) -> list[Path]:
     files = sorted((MODULES / module / "infrastructure" / "repositories").rglob("*.py"))
     if not files:

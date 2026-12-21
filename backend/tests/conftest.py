@@ -108,7 +108,9 @@ async def app(migrated_schema: None, _point_redis_at_container: None) -> AsyncIt
 
     application.dependency_overrides.clear()
     async with get_engine().begin() as connection:
-        await connection.execute(text("TRUNCATE users, workspaces, memberships, invites CASCADE"))
+        await connection.execute(text("DELETE FROM workspaces"))
+        await connection.execute(text("DELETE FROM users"))
+        await connection.execute(text("DELETE FROM released_nicknames"))
     await dispose_engine()
     await close_redis()
 

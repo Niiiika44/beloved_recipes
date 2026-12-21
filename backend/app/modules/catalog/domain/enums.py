@@ -1,4 +1,4 @@
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 
 
 class Unit(StrEnum):
@@ -18,3 +18,10 @@ class Dimension(StrEnum):
     VOLUME = "volume"
     COUNT = "count"
     UNMEASURED = "unmeasured"
+
+
+class MatchRank(IntEnum):
+    EXACT = 0
+    NAME_START = 1
+    ALIAS_START = 2
+    WORD_START = 3

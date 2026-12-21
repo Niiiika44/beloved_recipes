@@ -2,10 +2,12 @@ from types import TracebackType
 from typing import Protocol, Self
 
 from app.modules.catalog.service.ports.category_repository import CategoryRepository
+from app.modules.catalog.service.ports.ingredient_repository import IngredientRepository
 
 
 class UnitOfWork(Protocol):
     categories: CategoryRepository
+    ingredients: IngredientRepository
 
     async def commit(self) -> None: ...
 

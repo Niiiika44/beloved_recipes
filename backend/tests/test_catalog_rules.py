@@ -3,10 +3,11 @@ from typing import Any, cast, get_args
 import pytest
 
 from app.core.text import LineProblem, search_key
-from app.modules.catalog.domain.enums import Dimension, Unit
+from app.modules.catalog.domain.enums import Dimension, MatchRank, Unit
 from app.modules.catalog.domain.exceptions import InvalidIngredientNameError
 from app.modules.catalog.domain.ingredients import (
     INGREDIENT_NAME_MAX_LENGTH,
+    match_rank,
     normalize_ingredient_name,
 )
 from app.modules.catalog.domain.units import UNIT_DIMENSION
@@ -120,3 +121,41 @@ def test_unit_dimensions_cannot_be_changed_at_runtime() -> None:
 
     with pytest.raises(TypeError):
         dimensions[Unit.PINCH] = Dimension.MASS
+
+
+@pytest.mark.parametrize(
+    ("key", "search_name", "alias_key", "rank"),
+    [
+        ("соль", "соль", None, MatchRank.EXACT),
+        ("лук", "лук репчатый", "лук", MatchRank.EXACT),
+        ("лук", "лук зеленый", None, MatchRank.NAME_START),
+        ("кар", "картофель", "картошка", MatchRank.NAME_START),
+        ("картош", "картофель", "картошка", MatchRank.ALIAS_START),
+        ("соус", "соевый соус", None, MatchRank.WORD_START),
+        ("поре", "лук-порей", None, MatchRank.WORD_START),
+        ("груд", "куриное филе", "куриная грудка", MatchRank.WORD_START),
+    ],
+    ids=[
+        "exact_name",
+        "exact_alias",
+        "name_start",
+        "name_start_wins_over_alias_start",
+        "alias_start",
+        "word_after_space",
+        "word_after_hyphen",
+        "word_of_alias",
+    ],
+)
+def test_match_is_ranked_by_how_it_was_found(
+    key: str, search_name: str, alias_key: str | None, rank: MatchRank
+) -> None:
+    assert match_rank(key, search_name, alias_key) is rank
+
+
+def test_better_matches_have_smaller_ranks() -> None:
+    assert sorted(MatchRank) == [
+        MatchRank.EXACT,
+        MatchRank.NAME_START,
+        MatchRank.ALIAS_START,
+        MatchRank.WORD_START,
+    ]
