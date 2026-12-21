@@ -46,6 +46,13 @@ def with_idempotency(responses: dict[int | str, dict[str, Any]]) -> dict[int | s
     return merged
 
 
+def remember_claim(request: Request, claim: IdempotencyClaim) -> Callable[[], None]:
+    def remember() -> None:
+        setattr(request.state, CLAIM_STATE, claim)
+
+    return remember
+
+
 def withhold_response_body(request: Request) -> None:
     setattr(request.state, WITHHOLD_STATE, True)
 

@@ -3,9 +3,8 @@ import uuid
 import pytest
 from fakes import FakeUnitOfWork, make_user
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import NotFoundError, WorkspaceNotFoundError
 from app.modules.identity.domain.enums import WorkspaceRole
-from app.modules.identity.domain.exceptions import WorkspaceNotFoundError
 from app.modules.identity.service.dto import MembershipDTO, WorkspaceAccessDTO
 from app.modules.identity.service.workspace_access import resolve_access
 

@@ -136,13 +136,6 @@ class AlreadyInWorkspaceError(ConflictError):
         super().__init__("Leave the current workspace first")
 
 
-class WorkspaceNotFoundError(NotFoundError):
-    code = "workspace_not_found"
-
-    def __init__(self) -> None:
-        super().__init__("Workspace is not found")
-
-
 class InviteNotFoundError(NotFoundError):
     code = "invite_not_found"
 

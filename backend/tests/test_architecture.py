@@ -118,16 +118,31 @@ def test_routes_reach_infrastructure_only_through_dependencies(module: str) -> N
 
 PUBLIC_TO_ALL_LAYERS = ("service", "domain.enums")
 PUBLIC_TO_ROUTES = (*PUBLIC_TO_ALL_LAYERS, "routes.dependencies")
+WORKSPACE_GUARDS = sorted(MODULES.glob("*/infrastructure/workspace_guard.py"))
+MODELS_OPEN_TO_GUARDS = {
+    "app.modules.identity.infrastructure.models",
+    "app.modules.identity.infrastructure.models.Membership",
+    "app.modules.identity.infrastructure.models.Workspace",
+}
+WRITING_CALLS = {"insert", "update", "delete", "add", "add_all", "merge", "text", "commit"}
 
 
 def _foreign_imports(module: str, layer: str, public: Iterable[str]) -> dict[str, list[str]]:
     others = [name for name in MODULE_NAMES if name != module]
     allowed = [f"app.modules.{other}.{part}" for other in others for part in public]
     foreign = [f"app.modules.{other}" for other in others]
+    guards = {str(path.relative_to(BACKEND)) for path in WORKSPACE_GUARDS}
     return {
         path: closed
         for path, names in _violations(_layer_files(module, layer), foreign).items()
-        if (closed := [name for name in names if not _matches(name, allowed)])
+        if (
+            closed := [
+                name
+                for name in names
+                if not _matches(name, allowed)
+                and not (path in guards and name in MODELS_OPEN_TO_GUARDS)
+            ]
+        )
     }
 
 
@@ -146,6 +161,18 @@ def test_modules_reach_each_other_only_through_public_parts(
     module: str, layer: str, public: tuple[str, ...]
 ) -> None:
     assert _foreign_imports(module, layer, public) == {}
+
+
+def test_workspace_guards_only_read() -> None:
+    called = {
+        node.func.id if isinstance(node.func, ast.Name) else node.func.attr
+        for path in WORKSPACE_GUARDS
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name | ast.Attribute)
+    }
+
+    assert "with_for_update" in called
+    assert called & WRITING_CALLS == set()
 
 
 def _repository_files(module: str) -> list[Path]:

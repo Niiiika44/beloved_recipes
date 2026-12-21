@@ -16,12 +16,16 @@ from fakes import (
     make_user,
 )
 
-from app.core.exceptions import DependencyUnavailableError, QuotaExceededError, RateLimitedError
+from app.core.exceptions import (
+    DependencyUnavailableError,
+    QuotaExceededError,
+    RateLimitedError,
+    WorkspaceNotFoundError,
+)
 from app.modules.identity.domain.enums import WorkspaceRole, WorkspaceTheme
 from app.modules.identity.domain.exceptions import (
     InviteNotFoundError,
     InviteUsedError,
-    WorkspaceNotFoundError,
 )
 from app.modules.identity.domain.limits import INVITE_CREATE_LIMIT
 from app.modules.identity.service.dto import (

@@ -1,82 +1,24 @@
 import uuid
-from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 import pytest
+from catalog_cook import INGREDIENTS, Cook, add_local, new_cook
 from fastapi import FastAPI
 
-from app.core.config import get_settings
-from app.core.db import get_session_factory
-from app.core.redis import get_redis
-from app.core.text import search_key
-from app.modules.catalog.infrastructure.models import Ingredient
-from app.modules.identity.domain.enums import WorkspaceRole
-from app.modules.identity.infrastructure.models import Membership, User, Workspace
-from app.modules.identity.infrastructure.redis_session_store import RedisSessionStore
 from scripts.build_ingredient_seed import category_id, ingredient_id
 
-PATH = "/api/v1/workspaces/{workspace_id}/ingredients"
 PROBLEM_JSON = "application/problem+json"
-
-
-@dataclass(frozen=True)
-class Cook:
-    workspace_id: uuid.UUID
-    headers: dict[str, str]
-    client: httpx.AsyncClient
-
-    async def search(self, workspace_id: uuid.UUID | str | None = None, **params: Any) -> Any:
-        path = PATH.format(workspace_id=workspace_id or self.workspace_id)
-        return await self.client.get(path, params=params, headers=self.headers)
-
-    async def names(self, q: str, **params: Any) -> list[str]:
-        response = await self.search(q=q, **params)
-        assert response.status_code == 200
-        return [item["name"] for item in response.json()["items"]]
-
-
-async def _cook(client: httpx.AsyncClient, nickname: str | None) -> Cook:
-    async with get_session_factory()() as session:
-        user = User(email=f"{uuid.uuid4().hex}@example.com", display_name="Cook", nickname=nickname)
-        workspace = Workspace(name="Дом")
-        session.add_all([user, workspace])
-        await session.flush()
-        session.add(
-            Membership(user_id=user.id, workspace_id=workspace.id, role=WorkspaceRole.OWNER)
-        )
-        await session.commit()
-    settings = get_settings().session
-    store = RedisSessionStore(
-        client=get_redis(),
-        idle_ttl_seconds=settings.idle_ttl_seconds,
-        absolute_ttl_seconds=settings.absolute_ttl_seconds,
-        operation_timeout_seconds=settings.operation_timeout_seconds,
-        now=lambda: datetime.now(UTC),
-    )
-    token = await store.create(user.id, user.credentials_version)
-    return Cook(workspace.id, {"Cookie": f"{settings.cookie_name}={token}"}, client)
 
 
 @pytest.fixture
 async def anna(client: httpx.AsyncClient) -> Cook:
-    return await _cook(client, "anna")
+    return await new_cook(client, "anna")
 
 
 @pytest.fixture
 async def boris(client: httpx.AsyncClient) -> Cook:
-    return await _cook(client, "boris")
-
-
-async def _add_local(cook: Cook, name: str) -> uuid.UUID:
-    async with get_session_factory()() as session:
-        ingredient = Ingredient(
-            name=name, search_name=search_key(name), workspace_id=cook.workspace_id
-        )
-        session.add(ingredient)
-        await session.commit()
-        return ingredient.id
+    return await new_cook(client, "boris")
 
 
 async def test_shows_what_was_found_and_by_which_alias(anna: Cook) -> None:
@@ -134,7 +76,7 @@ async def test_finds_seeded_ingredients(anna: Cook, q: str, names: list[str]) ->
 
 
 async def test_own_ingredient_is_found_only_in_its_workspace(anna: Cook, boris: Cook) -> None:
-    own_id = await _add_local(anna, "Иван-чай")
+    own_id = await add_local(anna, "Иван-чай")
 
     response = await anna.search(q="иван")
 
@@ -180,7 +122,7 @@ async def test_refuses_bad_parameters(
 
 async def test_query_may_be_as_long_as_a_name(anna: Cook) -> None:
     longest = "я" * 100
-    await _add_local(anna, longest)
+    await add_local(anna, longest)
 
     assert await anna.names(longest) == [longest]
 
@@ -197,7 +139,7 @@ async def test_stranger_cannot_tell_the_workspace_from_a_missing_one(
 
 
 async def test_search_needs_a_nickname(client: httpx.AsyncClient) -> None:
-    nameless = await _cook(client, None)
+    nameless = await new_cook(client, None)
 
     response = await nameless.search(q="соль")
 
@@ -206,14 +148,16 @@ async def test_search_needs_a_nickname(client: httpx.AsyncClient) -> None:
 
 
 async def test_search_needs_a_session(anna: Cook, client: httpx.AsyncClient) -> None:
-    response = await client.get(PATH.format(workspace_id=anna.workspace_id), params={"q": "соль"})
+    response = await client.get(
+        INGREDIENTS.format(workspace_id=anna.workspace_id), params={"q": "соль"}
+    )
 
     assert response.status_code == 401
 
 
 def test_openapi_documents_the_search(app: FastAPI) -> None:
     schema = app.openapi()
-    operation = schema["paths"][PATH]["get"]
+    operation = schema["paths"][INGREDIENTS]["get"]
     parameters = {item["name"]: item for item in operation["parameters"]}
 
     assert operation["summary"]

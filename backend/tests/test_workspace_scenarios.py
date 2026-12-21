@@ -10,12 +10,16 @@ from fakes import (
     make_user,
 )
 
-from app.core.exceptions import DependencyUnavailableError, NotAuthenticatedError, RateLimitedError
+from app.core.exceptions import (
+    DependencyUnavailableError,
+    NotAuthenticatedError,
+    RateLimitedError,
+    WorkspaceNotFoundError,
+)
 from app.modules.identity.domain.enums import WorkspaceRole, WorkspaceTheme
 from app.modules.identity.domain.exceptions import (
     AlreadyInWorkspaceError,
     InvalidWorkspaceNameError,
-    WorkspaceNotFoundError,
     WorkspaceOwnerOnlyError,
 )
 from app.modules.identity.domain.limits import WORKSPACE_CREATE_LIMIT

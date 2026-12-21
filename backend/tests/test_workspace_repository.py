@@ -12,10 +12,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.db import dispose_engine, get_engine, get_session_factory
+from app.core.exceptions import WorkspaceNotFoundError
 from app.modules.identity.domain.enums import WorkspaceRole, WorkspaceTheme
 from app.modules.identity.domain.exceptions import (
     OwnerCannotLeaveError,
-    WorkspaceNotFoundError,
     WorkspaceOwnerOnlyError,
 )
 from app.modules.identity.infrastructure.models import Invite, Membership, User, Workspace

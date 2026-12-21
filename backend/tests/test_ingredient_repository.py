@@ -2,14 +2,21 @@ import uuid
 from collections.abc import AsyncIterator
 
 import pytest
+from sqlalchemy import select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.core.text import search_key
 from app.modules.catalog.domain.enums import Unit
 from app.modules.catalog.infrastructure.models import Ingredient, IngredientAlias
+from app.modules.catalog.infrastructure.repositories.ingredient_categories import (
+    SqlCategoryRepository,
+)
 from app.modules.catalog.infrastructure.repositories.ingredients import SqlIngredientRepository
-from app.modules.identity.infrastructure.models import Workspace
+from app.modules.catalog.service.dto import IngredientDTO
+from app.modules.identity.infrastructure.models import User, Workspace
+from scripts.build_ingredient_seed import category_id, ingredient_id
 
 
 @pytest.fixture
@@ -162,3 +169,188 @@ async def test_repeated_searches_on_one_connection_stay_correct(session: AsyncSe
     for _ in range(4):
         for prefix, name in expected.items():
             assert name in await _names(session, uuid.uuid7(), prefix)
+
+
+POTATO = uuid.UUID(ingredient_id("potato"))
+SAUCES = uuid.UUID(category_id("sauces"))
+
+
+async def _user(session: AsyncSession) -> uuid.UUID:
+    user = User(email=f"{uuid.uuid4().hex}@example.com", display_name="Cook")
+    session.add(user)
+    await session.flush()
+    return user.id
+
+
+@pytest.mark.parametrize("key", ["картофель", "картошка"], ids=["name", "alias"])
+async def test_shared_name_and_alias_are_taken_everywhere(session: AsyncSession, key: str) -> None:
+    assert await SqlIngredientRepository(session).find_conflict(uuid.uuid7(), key) == POTATO
+
+
+async def test_own_name_is_taken_only_in_its_workspace(session: AsyncSession) -> None:
+    mine = await _workspace(session)
+    foreign = await _workspace(session)
+    kimchi = await _local(session, mine, "Кимчи")
+    session.add(IngredientAlias(ingredient_id=kimchi.id, alias="чимчи", search_alias="чимчи"))
+    await session.flush()
+    ingredients = SqlIngredientRepository(session)
+
+    assert await ingredients.find_conflict(mine, "кимчи") == kimchi.id
+    assert await ingredients.find_conflict(foreign, "кимчи") is None
+    assert await ingredients.find_conflict(foreign, "чимчи") is None
+
+
+@pytest.mark.parametrize("key", ["карто", "картофел_", "репа"])
+async def test_only_the_whole_name_is_taken(session: AsyncSession, key: str) -> None:
+    assert await SqlIngredientRepository(session).find_conflict(uuid.uuid7(), key) is None
+
+
+async def test_name_taken_twice_still_gives_one_answer(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    own = await _local(session, workspace_id, "Картофель")
+
+    found = await SqlIngredientRepository(session).find_conflict(workspace_id, "картофель")
+
+    assert found in (POTATO, own.id)
+
+
+async def test_counts_only_own_ingredients(session: AsyncSession) -> None:
+    mine = await _workspace(session)
+    foreign = await _workspace(session)
+    for workspace_id, name in ((mine, "Кимчи"), (mine, "Соус"), (foreign, "Кимчи")):
+        await _local(session, workspace_id, name)
+    ingredients = SqlIngredientRepository(session)
+
+    assert await ingredients.count_local(mine) == 2
+    assert await ingredients.count_local(uuid.uuid7()) == 0
+
+
+async def test_created_ingredient_keeps_everything_it_was_given(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    user_id = await _user(session)
+
+    created_id = await SqlIngredientRepository(session).create_local(
+        workspace_id, user_id, "Мёд лесной", "мед лесной", SAUCES, Unit.TBSP
+    )
+
+    row = (
+        await session.execute(select(Ingredient).where(Ingredient.id == created_id))
+    ).scalar_one()
+    assert (row.name, row.search_name) == ("Мёд лесной", "мед лесной")
+    assert (row.workspace_id, row.created_by) == (workspace_id, user_id)
+    assert (row.category_id, row.default_unit) == (SAUCES, Unit.TBSP)
+    assert row.created_at is not None
+
+
+async def _is_locked(ingredient_id: uuid.UUID) -> bool:
+    async with get_session_factory()() as other:
+        try:
+            await other.execute(
+                text("SELECT 1 FROM ingredients WHERE id = :id FOR UPDATE NOWAIT"),
+                {"id": ingredient_id},
+            )
+        except DBAPIError as error:
+            if "could not obtain lock" not in str(error):
+                raise
+            return True
+        finally:
+            await other.rollback()
+    return False
+
+
+async def test_shared_ingredient_is_never_locked_for_an_edit(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    ingredients = SqlIngredientRepository(session)
+
+    assert await ingredients.get_local_for_update(workspace_id, POTATO) is None
+    assert await ingredients.is_global(POTATO)
+    assert not await _is_locked(POTATO)
+
+
+async def test_own_ingredient_is_locked_for_an_edit(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    kimchi = await _local(session, workspace_id, "Кимчи", Unit.G)
+    kimchi_id = kimchi.id
+    await session.commit()
+    ingredients = SqlIngredientRepository(session)
+    try:
+        found = await ingredients.get_local_for_update(workspace_id, kimchi_id)
+        locked = await _is_locked(kimchi_id)
+    finally:
+        await session.rollback()
+        await session.execute(text("DELETE FROM workspaces"))
+        await session.commit()
+
+    assert found == IngredientDTO(
+        id=kimchi_id, name="Кимчи", category_id=None, default_unit=Unit.G, is_local=True
+    )
+    assert locked
+
+
+async def test_foreign_ingredient_is_not_found_for_an_edit(session: AsyncSession) -> None:
+    mine = await _workspace(session)
+    foreign = await _local(session, await _workspace(session), "Кимчи")
+
+    assert await SqlIngredientRepository(session).get_local_for_update(mine, foreign.id) is None
+
+
+async def test_only_existing_ingredients_without_a_workspace_are_shared(
+    session: AsyncSession,
+) -> None:
+    kimchi = await _local(session, await _workspace(session), "Кимчи")
+    ingredients = SqlIngredientRepository(session)
+
+    assert await ingredients.is_global(POTATO) is True
+    assert await ingredients.is_global(kimchi.id) is False
+    assert await ingredients.is_global(uuid.uuid7()) is False
+
+
+async def test_update_returns_what_is_stored_even_after_a_read(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    kimchi = await _local(session, workspace_id, "Кимчи", Unit.G)
+    ingredients = SqlIngredientRepository(session)
+    await ingredients.get_local_for_update(workspace_id, kimchi.id)
+
+    updated = await ingredients.update_local(kimchi.id, "Соус", "соус", SAUCES, None)
+
+    stored = await session.execute(
+        text("SELECT name, search_name, category_id, default_unit FROM ingredients WHERE id = :id"),
+        {"id": kimchi.id},
+    )
+    assert updated == IngredientDTO(
+        id=kimchi.id, name="Соус", category_id=SAUCES, default_unit=None, is_local=True
+    )
+    assert tuple(stored.one()) == ("Соус", "соус", SAUCES, None)
+
+
+async def test_deletes_own_ingredients_and_never_shared_ones(session: AsyncSession) -> None:
+    kimchi = await _local(session, await _workspace(session), "Кимчи")
+    ingredients = SqlIngredientRepository(session)
+
+    await ingredients.delete_local(kimchi.id)
+    await ingredients.delete_local(POTATO)
+
+    left = await session.scalars(
+        select(Ingredient.id).where(Ingredient.id.in_([kimchi.id, POTATO]))
+    )
+    assert left.all() == [POTATO]
+
+
+async def test_own_ingredients_are_listed_by_the_russian_alphabet(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    for name in ("Tabasco", "Иванушка", "Иван чай", "Ёжик", "Еда"):
+        await _local(session, workspace_id, name)
+    await _local(session, await _workspace(session), "Абрикосовое чудо")
+    ingredients = SqlIngredientRepository(session)
+
+    listed = await ingredients.list_local(workspace_id, 10)
+
+    assert [item.name for item in listed] == ["Еда", "Ёжик", "Иван чай", "Иванушка", "Tabasco"]
+    assert [item.name for item in await ingredients.list_local(workspace_id, 2)] == ["Еда", "Ёжик"]
+
+
+async def test_category_exists_only_if_it_is_stored(session: AsyncSession) -> None:
+    categories = SqlCategoryRepository(session)
+
+    assert await categories.exists(SAUCES) is True
+    assert await categories.exists(uuid.uuid7()) is False

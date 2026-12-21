@@ -6,7 +6,7 @@ from fastapi import Depends, Request
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.api.idempotency import CLAIM_STATE, make_idempotency_dependency
+from app.api.idempotency import make_idempotency_dependency, remember_claim
 from app.core.config import Settings, get_settings
 from app.core.db import get_session_factory
 from app.core.idempotency import IdempotencyClaim
@@ -113,11 +113,9 @@ def get_idempotent_uow(
 ) -> UnitOfWork:
     if claim is None:
         return SqlAlchemyUnitOfWork(session_factory)
-
-    def remember_claim() -> None:
-        setattr(request.state, CLAIM_STATE, claim)
-
-    return SqlAlchemyUnitOfWork(session_factory, idempotency=claim, on_claimed=remember_claim)
+    return SqlAlchemyUnitOfWork(
+        session_factory, idempotency=claim, on_claimed=remember_claim(request, claim)
+    )
 
 
 async def require_nickname(

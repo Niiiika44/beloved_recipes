@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,3 +21,8 @@ class SqlCategoryRepository:
             CategoryDTO(id=c.id, name=c.name, parent_id=c.parent_id, position=c.position)
             for c in categories
         ]
+
+    async def exists(self, category_id: UUID) -> bool:
+        query = select(IngredientCategory.id).where(IngredientCategory.id == category_id)
+        result = await self._session.execute(query)
+        return result.scalar_one_or_none() is not None

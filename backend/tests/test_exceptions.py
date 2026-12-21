@@ -2,6 +2,7 @@ import http
 from collections.abc import AsyncIterator, MutableMapping
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
@@ -19,6 +20,7 @@ from app.api.exceptions import (
 )
 from app.api.schemas import BLANK_TYPE, ProblemDetail
 from app.core.exceptions import (
+    AlreadyExistsError,
     AppError,
     ConflictError,
     DependencyUnavailableError,
@@ -29,6 +31,7 @@ from app.core.exceptions import (
     PermissionDeniedError,
     QuotaExceededError,
     RateLimitedError,
+    WorkspaceNotFoundError,
 )
 from app.main import create_app
 
@@ -63,6 +66,13 @@ class CacheUnreachableError(DependencyUnavailableError):
 
 class LoginThrottledError(RateLimitedError):
     code = "login_throttled"
+
+
+EXISTING_ID = UUID("01a29897-024d-700b-a468-0fbc58986593")
+
+
+class SeatTakenError(AlreadyExistsError):
+    code = "seat_taken"
 
 
 class SeatsExhaustedError(QuotaExceededError):
@@ -192,6 +202,10 @@ def _build_app() -> FastAPI:
     @app.get("/t/quota")
     async def quota() -> None:
         raise QuotaExceededError("recipes", 500)
+
+    @app.get("/t/exists")
+    async def exists() -> None:
+        raise SeatTakenError(EXISTING_ID)
 
     @app.get("/t/quota-sub")
     async def quota_sub() -> None:
@@ -603,6 +617,31 @@ async def test_other_problems_have_no_quota_fields(client: httpx.AsyncClient, pa
 
     assert "quota" not in body
     assert "limit" not in body
+
+
+async def test_already_existing_error_is_409_with_the_existing_id(
+    client: httpx.AsyncClient,
+) -> None:
+    response = await client.get("/t/exists")
+    body = response.json()
+
+    assert response.status_code == 409
+    assert body["type"] == "/problems/seat-taken"
+    assert body["title"] == "Conflict"
+    assert body["existing_id"] == str(EXISTING_ID)
+    assert "quota" not in body
+
+
+async def test_other_conflicts_have_no_existing_id(client: httpx.AsyncClient) -> None:
+    for path in ("/t/conflict", "/t/quota"):
+        assert "existing_id" not in (await client.get(path)).json()
+
+
+def test_missing_workspace_is_a_404_of_its_own_kind() -> None:
+    error = WorkspaceNotFoundError()
+
+    assert spec_for(error).status == 404
+    assert error.code == "workspace_not_found"
 
 
 def test_extensions_for_is_empty_for_other_errors() -> None:

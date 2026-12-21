@@ -13,6 +13,7 @@ from app.api.idempotency import REPLAYED_MARK_HEADER, IdempotentReplayError
 from app.api.schemas import AUTHENTICATE_HEADER, BLANK_TYPE, PROBLEM_TYPE_PATH, ProblemDetail
 from app.core.context import get_request_id
 from app.core.exceptions import (
+    AlreadyExistsError,
     AppError,
     ConflictError,
     DependencyUnavailableError,
@@ -94,6 +95,8 @@ def errors_for(error: AppError) -> list[dict[str, Any]] | None:
 def extensions_for(error: AppError) -> Mapping[str, Any]:
     if isinstance(error, QuotaExceededError):
         return {"quota": error.quota, "limit": error.limit}
+    if isinstance(error, AlreadyExistsError):
+        return {"existing_id": error.existing_id}
     return {}
 
 

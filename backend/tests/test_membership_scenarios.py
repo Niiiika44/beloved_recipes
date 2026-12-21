@@ -12,11 +12,11 @@ from fakes import (
     make_user,
 )
 
+from app.core.exceptions import WorkspaceNotFoundError
 from app.modules.identity.domain.enums import WorkspaceRole, WorkspaceTheme
 from app.modules.identity.domain.exceptions import (
     MemberNotFoundError,
     OwnerCannotLeaveError,
-    WorkspaceNotFoundError,
     WorkspaceOwnerOnlyError,
 )
 from app.modules.identity.service.dto import (

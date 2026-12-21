@@ -1,9 +1,8 @@
-from app.core.exceptions import RateLimitedError
+from app.core.exceptions import RateLimitedError, WorkspaceNotFoundError
 from app.modules.identity.domain.enums import WorkspaceRole
 from app.modules.identity.domain.exceptions import (
     AlreadyInWorkspaceError,
     InvalidSessionError,
-    WorkspaceNotFoundError,
     WorkspaceOwnerOnlyError,
 )
 from app.modules.identity.domain.limits import WORKSPACE_CREATE_LIMIT

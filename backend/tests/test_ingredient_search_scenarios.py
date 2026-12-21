@@ -29,7 +29,9 @@ async def _search(
     query: str, matches: Sequence[IngredientMatchDTO], limit: int = 10
 ) -> list[IngredientMatchDTO]:
     uow = FakeCatalogUnitOfWork(FakeIngredients(matches))
-    return await search_ingredients(ACCESS, query, uow, limit)
+    found = await search_ingredients(ACCESS, query, uow, limit)
+    assert uow.commits == 0
+    return found
 
 
 async def test_better_matches_come_first_whatever_the_storage_order() -> None:

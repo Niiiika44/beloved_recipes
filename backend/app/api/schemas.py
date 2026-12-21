@@ -1,4 +1,5 @@
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,3 +20,6 @@ class ProblemDetail(BaseModel):
     errors: list[dict[str, Any]] | None = Field(None, description="Validation errors")
     quota: str | None = Field(None, description="Exhausted quota, for quota-exceeded")
     limit: int | None = Field(None, description="Quota limit, for quota-exceeded")
+    existing_id: UUID | None = Field(
+        None, description="What already exists, for conflicts such as ingredient-exists"
+    )

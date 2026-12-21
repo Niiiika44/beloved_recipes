@@ -1,7 +1,7 @@
 from uuid import UUID
 
+from app.core.exceptions import WorkspaceNotFoundError
 from app.modules.identity.domain.enums import WorkspaceRole
-from app.modules.identity.domain.exceptions import WorkspaceNotFoundError
 from app.modules.identity.service.dto import UserDTO, WorkspaceAccessDTO, WorkspaceDTO
 from app.modules.identity.service.ports.unit_of_work import UnitOfWork
 

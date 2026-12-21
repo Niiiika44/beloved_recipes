@@ -1,4 +1,5 @@
 from typing import ClassVar
+from uuid import UUID
 
 
 class AppError(Exception):
@@ -13,6 +14,13 @@ class AppError(Exception):
 
 class NotFoundError(AppError):
     pass
+
+
+class WorkspaceNotFoundError(NotFoundError):
+    code = "workspace_not_found"
+
+    def __init__(self) -> None:
+        super().__init__("Workspace is not found")
 
 
 class PermissionDeniedError(AppError):
@@ -30,6 +38,12 @@ class QuotaExceededError(ConflictError):
         super().__init__(f"Quota {quota} of {limit} is exhausted")
         self.quota = quota
         self.limit = limit
+
+
+class AlreadyExistsError(ConflictError):
+    def __init__(self, existing_id: UUID):
+        super().__init__(f"Already exists as {existing_id}")
+        self.existing_id = existing_id
 
 
 class InvalidInputError(AppError):
