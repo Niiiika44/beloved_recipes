@@ -149,11 +149,12 @@ class FakeRecipes:
     def __init__(self, ingredients: FakeIngredients) -> None:
         self.ingredients = ingredients
         self.stored: dict[UUID, tuple[UUID, RecipeDTO]] = {}
+        self.replaced: list[UUID] = []
 
     async def count(self, workspace_id: UUID) -> int:
         return sum(1 for owner, _ in self.stored.values() if owner == workspace_id)
 
-    async def create(self, workspace_id: UUID, user_id: UUID, recipe: RecipeInputDTO) -> RecipeDTO:
+    def _build(self, recipe_id: UUID, recipe: RecipeInputDTO) -> RecipeDTO:
         lines = tuple(
             RecipeLineDTO(
                 ingredient=self.ingredients.stored[line.ingredient_id].dto,
@@ -163,16 +164,26 @@ class FakeRecipes:
             )
             for line in recipe.ingredients
         )
-        created = RecipeDTO(
-            id=uuid.uuid7(),
+        return RecipeDTO(
+            id=recipe_id,
             title=recipe.title,
             instructions=recipe.instructions,
             active_time_minutes=recipe.active_time_minutes,
             ingredients=lines,
         )
+
+    async def create(self, workspace_id: UUID, user_id: UUID, recipe: RecipeInputDTO) -> RecipeDTO:
+        created = self._build(uuid.uuid7(), recipe)
         self.stored[created.id] = (workspace_id, created)
         self.ingredients.used.update(line.ingredient_id for line in recipe.ingredients)
         return created
+
+    async def replace(self, recipe_id: UUID, recipe: RecipeInputDTO) -> RecipeDTO:
+        workspace_id, _ = self.stored[recipe_id]
+        replaced = self._build(recipe_id, recipe)
+        self.stored[recipe_id] = (workspace_id, replaced)
+        self.replaced.append(recipe_id)
+        return replaced
 
     async def get(self, workspace_id: UUID, recipe_id: UUID) -> RecipeDTO | None:
         owner, recipe = self.stored.get(recipe_id, (None, None))
@@ -240,3 +251,8 @@ class FakeCatalogAudit:
 
     def recipe_created(self, workspace_id: UUID, user_id: UUID, recipe_id: UUID) -> None:
         self.events.append(("recipe_created", workspace_id, user_id, recipe_id))
+
+    def recipe_updated(
+        self, workspace_id: UUID, user_id: UUID, recipe_id: UUID, fields: Sequence[str]
+    ) -> None:
+        self.events.append(("recipe_updated", workspace_id, user_id, recipe_id, *fields))

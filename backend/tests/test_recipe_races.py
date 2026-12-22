@@ -10,16 +10,22 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.db import dispose_engine, get_engine, get_session_factory
-from app.core.exceptions import QuotaExceededError
+from app.core.exceptions import EditConflictError, QuotaExceededError
 from app.modules.catalog.domain.enums import Unit
 from app.modules.catalog.domain.exceptions import IngredientInUseError, UnknownIngredientError
 from app.modules.catalog.infrastructure.models import Ingredient, Recipe
 from app.modules.catalog.infrastructure.repositories.ingredients import SqlIngredientRepository
 from app.modules.catalog.infrastructure.repositories.recipes import SqlRecipeRepository
 from app.modules.catalog.infrastructure.uow import SqlAlchemyCatalogUnitOfWork
-from app.modules.catalog.service.dto import RecipeDTO, RecipeInputDTO, RecipeLineInputDTO
+from app.modules.catalog.service.dto import (
+    FieldChangeDTO,
+    RecipeChangesDTO,
+    RecipeDTO,
+    RecipeInputDTO,
+    RecipeLineInputDTO,
+)
 from app.modules.catalog.service.ingredients import delete_local_ingredient
-from app.modules.catalog.service.recipes import create_recipe
+from app.modules.catalog.service.recipes import create_recipe, get_recipe, update_recipe
 from app.modules.identity.domain.enums import WorkspaceRole
 from app.modules.identity.infrastructure.models import Membership, User, Workspace
 from app.modules.identity.service.dto import WorkspaceAccessDTO
@@ -46,6 +52,10 @@ class GatedRecipes(SqlRecipeRepository):
     async def create(self, *args: Any) -> RecipeDTO:
         await self._gate.meet()
         return await super().create(*args)
+
+    async def replace(self, *args: Any) -> RecipeDTO:
+        await self._gate.meet()
+        return await super().replace(*args)
 
 
 class GatedIngredients(SqlIngredientRepository):
@@ -190,3 +200,51 @@ async def test_recipe_taking_an_ingredient_being_deleted_finds_it_unknown(
     assert isinstance(refused, UnknownIngredientError)
     assert refused.loc == ("ingredients", 0, "ingredient_id")
     assert await _count(factory, Recipe) == 0
+
+
+async def _ramen(factory: Factory, access: WorkspaceAccessDTO) -> RecipeDTO:
+    recipe = RecipeInputDTO("Рамен", "Варить", 15, ())
+    return await create_recipe(
+        access, recipe, SqlAlchemyCatalogUnitOfWork(factory), FakeCatalogAudit()
+    )
+
+
+def _edit(
+    access: WorkspaceAccessDTO, recipe_id: uuid.UUID, changes: RecipeChangesDTO
+) -> Callable[[SqlAlchemyCatalogUnitOfWork], Coroutine[Any, Any, object]]:
+    return lambda uow: update_recipe(access, recipe_id, changes, uow, FakeCatalogAudit())
+
+
+async def test_simultaneous_edits_of_different_fields_both_stay(
+    factory: Factory, access: WorkspaceAccessDTO
+) -> None:
+    ramen = await _ramen(factory, access)
+
+    first, second = await _second_waits_for_the_first(
+        factory,
+        _edit(access, ramen.id, RecipeChangesDTO(title=FieldChangeDTO("Рамен", "Мисо-рамен"))),
+        _edit(access, ramen.id, RecipeChangesDTO(active_time_minutes=FieldChangeDTO(15, 30))),
+    )
+
+    assert isinstance(first, RecipeDTO)
+    assert isinstance(second, RecipeDTO)
+    stored = await get_recipe(access, ramen.id, SqlAlchemyCatalogUnitOfWork(factory))
+    assert (stored.title, stored.active_time_minutes) == ("Мисо-рамен", 30)
+
+
+async def test_simultaneous_edits_of_one_field_keep_the_first(
+    factory: Factory, access: WorkspaceAccessDTO
+) -> None:
+    ramen = await _ramen(factory, access)
+
+    first, second = await _second_waits_for_the_first(
+        factory,
+        _edit(access, ramen.id, RecipeChangesDTO(title=FieldChangeDTO("Рамен", "Мисо-рамен"))),
+        _edit(access, ramen.id, RecipeChangesDTO(title=FieldChangeDTO("Рамен", "Шио-рамен"))),
+    )
+
+    assert isinstance(first, RecipeDTO)
+    assert isinstance(second, EditConflictError)
+    assert second.fields == ("title",)
+    stored = await get_recipe(access, ramen.id, SqlAlchemyCatalogUnitOfWork(factory))
+    assert stored.title == "Мисо-рамен"

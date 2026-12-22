@@ -245,3 +245,143 @@ def test_recipes_are_described_in_openapi(app: FastAPI) -> None:
     assert read["summary"] == "Open a recipe of a workspace"
     assert "recipe" in read["responses"]["404"]["description"]
     assert "ingredient-in-use" in delete["responses"]["409"]["description"]
+
+
+async def _ramen(cook: Cook, *lines: Any) -> Any:
+    body = {"title": "Рамен", "instructions": "Варить", "active_time_minutes": 15}
+    created = await cook.send("POST", _path(cook), {**body, "ingredients": list(lines)})
+    assert created.status_code == 201
+    return created.json()
+
+
+def _old(recipe: Any) -> list[Any]:
+    return [
+        {**line, "ingredient_id": line["ingredient"]["id"], "ingredient": None}
+        for line in recipe["ingredients"]
+    ]
+
+
+def _sent(lines: list[Any]) -> list[Any]:
+    return [{key: value for key, value in line.items() if key != "ingredient"} for line in lines]
+
+
+async def test_edit_of_one_field_answers_the_whole_recipe(cook: Cook) -> None:
+    kimchi = await add_local(cook, "Кимчи")
+    ramen = await _ramen(cook, _line(kimchi, "0.1", "kg"))
+    path = f"{_path(cook)}/{ramen['id']}"
+
+    edited = await cook.send("PATCH", path, {"title": {"old": "Рамен", "new": "Мисо-рамен"}})
+
+    assert edited.status_code == 200
+    assert edited.json() == {**ramen, "title": "Мисо-рамен"}
+    assert (await cook.send("GET", path)).json() == edited.json()
+    assert edited.headers["cache-control"] == "no-store"
+
+
+async def test_lines_read_back_can_be_sent_as_the_old_ones(cook: Cook) -> None:
+    kimchi = await add_local(cook, "Кимчи")
+    salt = await _salt()
+    ramen = await _ramen(cook, _line(kimchi, "0.1", "kg", "острое"), _line(salt, None, "to_taste"))
+    new = [_line(salt, "5", "g", "крупная")]
+
+    edited = await cook.send(
+        "PATCH",
+        f"{_path(cook)}/{ramen['id']}",
+        {"ingredients": {"old": _sent(_old(ramen)), "new": new}},
+    )
+
+    assert edited.status_code == 200
+    assert [
+        (line["ingredient"]["id"], line["amount"]) for line in edited.json()["ingredients"]
+    ] == [(str(salt), "5.000")]
+
+
+async def test_field_changed_by_someone_else_is_a_conflict(cook: Cook) -> None:
+    ramen = await _ramen(cook)
+    path = f"{_path(cook)}/{ramen['id']}"
+    await cook.send("PATCH", path, {"title": {"old": "Рамен", "new": "Мисо-рамен"}})
+
+    late = await cook.send(
+        "PATCH",
+        path,
+        {
+            "title": {"old": "Рамен", "new": "Шио-рамен"},
+            "active_time_minutes": {"old": 15, "new": 40},
+        },
+    )
+
+    assert late.status_code == 409
+    assert late.json()["type"] == "/problems/edit-conflict"
+    assert late.json()["fields"] == ["title"]
+    stored = (await cook.send("GET", path)).json()
+    assert (stored["title"], stored["active_time_minutes"]) == ("Мисо-рамен", 15)
+
+
+async def test_edit_without_the_old_value_is_refused(cook: Cook) -> None:
+    ramen = await _ramen(cook)
+    path = f"{_path(cook)}/{ramen['id']}"
+
+    response = await cook.send("PATCH", path, {"title": {"new": "Мисо-рамен"}})
+    kept = await cook.send("PATCH", path, {"title": None})
+
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["loc"] == ["body", "title", "old"]
+    assert kept.status_code == 200
+    assert kept.json()["title"] == "Рамен"
+
+
+async def test_bad_new_line_points_at_its_place_in_the_new_lines(cook: Cook) -> None:
+    salt = await _salt()
+    stranger = await new_cook(cook.client, "stranger")
+    foreign = await add_local(stranger, "Кимчи")
+    ramen = await _ramen(cook)
+    path = f"{_path(cook)}/{ramen['id']}"
+
+    unknown = await cook.send(
+        "PATCH", path, {"ingredients": {"old": [], "new": [_line(salt), _line(foreign)]}}
+    )
+    unparsed = await cook.send(
+        "PATCH", path, {"ingredients": {"old": [], "new": [_line(salt), _line(salt, unit="spoon")]}}
+    )
+
+    assert unknown.status_code == 422
+    assert unknown.json()["type"] == "/problems/unknown-ingredient"
+    assert unknown.json()["errors"][0]["loc"] == ["body", "ingredients", 1, "ingredient_id"]
+    assert unparsed.status_code == 422
+    assert unparsed.json()["errors"][0]["loc"] == ["body", "ingredients", "new", 1, "unit"]
+
+
+async def test_edit_of_a_recipe_of_another_workspace_finds_nothing(
+    client: httpx.AsyncClient,
+) -> None:
+    cook = await new_cook(client, "cook")
+    stranger = await new_cook(client, "stranger")
+    theirs = await _ramen(stranger)
+
+    response = await cook.send(
+        "PATCH", f"{_path(cook)}/{theirs['id']}", {"title": {"old": "Рамен", "new": "Мой"}}
+    )
+
+    assert response.status_code == 404
+    assert response.json()["type"] == "/problems/recipe-not-found"
+
+
+async def test_repeated_edit_with_one_key_is_answered_once(cook: Cook) -> None:
+    ramen = await _ramen(cook)
+    path = f"{_path(cook)}/{ramen['id']}"
+    body = {"active_time_minutes": {"old": 15, "new": 20}}
+
+    first = await cook.send("PATCH", path, body, key="edit-1")
+    again = await cook.send("PATCH", path, body, key="edit-1")
+
+    assert (first.status_code, again.status_code) == (200, 200)
+    assert again.json() == first.json()
+    assert again.headers["idempotent-replayed"] == "true"
+
+
+def test_recipe_edit_is_described_in_openapi(app: FastAPI) -> None:
+    edit = app.openapi()["paths"]["/api/v1/workspaces/{workspace_id}/recipes/{recipe_id}"]["patch"]
+
+    assert edit["summary"] == "Edit a recipe of a workspace"
+    assert "edit-conflict" in edit["responses"]["409"]["description"]
+    assert "unknown-ingredient" in edit["responses"]["422"]["description"]

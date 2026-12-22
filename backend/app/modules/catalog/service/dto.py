@@ -68,6 +68,20 @@ class RecipeInputDTO:
 
 
 @dataclass(frozen=True, slots=True)
+class FieldChangeDTO[T]:
+    old: T
+    new: T
+
+
+@dataclass(frozen=True, slots=True)
+class RecipeChangesDTO:
+    title: FieldChangeDTO[str] | None = None
+    instructions: FieldChangeDTO[str] | None = None
+    active_time_minutes: FieldChangeDTO[int | None] | None = None
+    ingredients: FieldChangeDTO[tuple[RecipeLineInputDTO, ...]] | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class RecipeLineDTO:
     ingredient: IngredientDTO
     amount: Decimal | None

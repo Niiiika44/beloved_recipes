@@ -11,7 +11,12 @@ from catalog_fakes import (
     FakeRecipes,
 )
 
-from app.core.exceptions import AppError, QuotaExceededError, WorkspaceNotFoundError
+from app.core.exceptions import (
+    AppError,
+    EditConflictError,
+    QuotaExceededError,
+    WorkspaceNotFoundError,
+)
 from app.modules.catalog.domain.enums import Unit
 from app.modules.catalog.domain.exceptions import (
     InvalidActiveTimeError,
@@ -23,8 +28,14 @@ from app.modules.catalog.domain.exceptions import (
     UnknownIngredientError,
 )
 from app.modules.catalog.domain.quotas import RECIPES_PER_WORKSPACE
-from app.modules.catalog.service.dto import RecipeDTO, RecipeInputDTO, RecipeLineInputDTO
-from app.modules.catalog.service.recipes import create_recipe, get_recipe
+from app.modules.catalog.service.dto import (
+    FieldChangeDTO,
+    RecipeChangesDTO,
+    RecipeDTO,
+    RecipeInputDTO,
+    RecipeLineInputDTO,
+)
+from app.modules.catalog.service.recipes import create_recipe, get_recipe, update_recipe
 from app.modules.identity.domain.enums import WorkspaceRole
 from app.modules.identity.service.dto import WorkspaceAccessDTO
 
@@ -45,6 +56,12 @@ class Kitchen:
 
     async def create(self, recipe: RecipeInputDTO, quota: int = 500) -> RecipeDTO:
         return await create_recipe(self.access, recipe, self.uow, self.audit, quota)
+
+    async def update(self, recipe_id: uuid.UUID, changes: RecipeChangesDTO) -> RecipeDTO:
+        return await update_recipe(self.access, recipe_id, changes, self.uow, self.audit)
+
+    def current(self, recipe_id: uuid.UUID) -> RecipeDTO:
+        return self.recipes.stored[recipe_id][1]
 
     def stored(self) -> list[RecipeDTO]:
         return [recipe for _, recipe in self.recipes.stored.values()]
@@ -235,3 +252,216 @@ async def test_recipe_of_another_workspace_is_not_found(kitchen: Kitchen) -> Non
         await get_recipe(stranger, created.id, kitchen.uow)
     with pytest.raises(RecipeNotFoundError):
         await get_recipe(kitchen.access, uuid.uuid7(), kitchen.uow)
+
+
+def _pair[T](old: T, new: T) -> FieldChangeDTO[T]:
+    return FieldChangeDTO(old=old, new=new)
+
+
+@pytest.fixture
+async def ramen(kitchen: Kitchen) -> RecipeDTO:
+    created = await kitchen.create(_recipe(_line(kitchen.kimchi.id, "0.1", Unit.KG, "острое")))
+    kitchen.audit.events.clear()
+    kitchen.guard.calls.clear()
+    kitchen.uow.commits = 0
+    return created
+
+
+def _lines(recipe: RecipeDTO) -> tuple[RecipeLineInputDTO, ...]:
+    return tuple(
+        RecipeLineInputDTO(line.ingredient.id, line.amount, line.unit, line.note)
+        for line in recipe.ingredients
+    )
+
+
+async def test_edit_of_one_field_keeps_the_others(kitchen: Kitchen, ramen: RecipeDTO) -> None:
+    updated = await kitchen.update(
+        ramen.id, RecipeChangesDTO(title=_pair("Рамен", "  Рамен с яйцом "))
+    )
+
+    assert updated.title == "Рамен с яйцом"
+    assert (updated.instructions, updated.active_time_minutes) == ("Варить", 15)
+    assert updated.ingredients == ramen.ingredients
+    assert kitchen.current(ramen.id) == updated
+    assert kitchen.uow.commits == 1
+    assert kitchen.audit.events == [
+        ("recipe_updated", kitchen.access.workspace_id, kitchen.access.user_id, ramen.id, "title")
+    ]
+
+
+async def test_new_lines_replace_all_old_ones(kitchen: Kitchen, ramen: RecipeDTO) -> None:
+    new = (_line(kitchen.salt.id, None, Unit.TO_TASTE), _line(kitchen.kimchi.id, "2", note=" "))
+
+    updated = await kitchen.update(
+        ramen.id, RecipeChangesDTO(ingredients=_pair(_lines(ramen), new))
+    )
+
+    assert [(line.ingredient.id, line.note) for line in updated.ingredients] == [
+        (kitchen.salt.id, None),
+        (kitchen.kimchi.id, None),
+    ]
+    assert kitchen.audit.events[-1][4:] == ("ingredients",)
+
+
+async def test_time_can_be_removed_and_lines_emptied(kitchen: Kitchen, ramen: RecipeDTO) -> None:
+    changes = RecipeChangesDTO(
+        active_time_minutes=_pair(15, None), ingredients=_pair(_lines(ramen), ())
+    )
+
+    updated = await kitchen.update(ramen.id, changes)
+
+    assert (updated.active_time_minutes, updated.ingredients) == (None, ())
+    assert kitchen.audit.events[-1][4:] == ("active_time_minutes", "ingredients")
+
+
+async def test_edits_of_different_fields_from_one_reading_both_stay(
+    kitchen: Kitchen, ramen: RecipeDTO
+) -> None:
+    await kitchen.update(ramen.id, RecipeChangesDTO(title=_pair("Рамен", "Рамен с яйцом")))
+    await kitchen.update(ramen.id, RecipeChangesDTO(active_time_minutes=_pair(15, 20)))
+
+    current = kitchen.current(ramen.id)
+    assert (current.title, current.active_time_minutes) == ("Рамен с яйцом", 20)
+
+
+async def test_field_changed_meanwhile_stops_the_whole_edit(
+    kitchen: Kitchen, ramen: RecipeDTO
+) -> None:
+    await kitchen.update(ramen.id, RecipeChangesDTO(title=_pair("Рамен", "Рамен с яйцом")))
+    before = kitchen.current(ramen.id)
+    late = RecipeChangesDTO(title=_pair("Рамен", "Мисо-рамен"), active_time_minutes=_pair(15, 30))
+
+    with pytest.raises(EditConflictError) as caught:
+        await kitchen.update(ramen.id, late)
+
+    assert caught.value.fields == ("title",)
+    assert kitchen.current(ramen.id) == before
+    assert kitchen.uow.commits == 1
+    assert len(kitchen.audit.events) == 1
+
+
+async def test_every_field_changed_meanwhile_is_named(kitchen: Kitchen, ramen: RecipeDTO) -> None:
+    await kitchen.update(
+        ramen.id,
+        RecipeChangesDTO(instructions=_pair("Варить", "Жарить"), active_time_minutes=_pair(15, 5)),
+    )
+
+    with pytest.raises(EditConflictError) as caught:
+        await kitchen.update(
+            ramen.id,
+            RecipeChangesDTO(
+                instructions=_pair("Варить", "Тушить"), active_time_minutes=_pair(15, 40)
+            ),
+        )
+
+    assert caught.value.fields == ("instructions", "active_time_minutes")
+
+
+async def test_old_value_is_compared_as_sent(kitchen: Kitchen, ramen: RecipeDTO) -> None:
+    with pytest.raises(EditConflictError):
+        await kitchen.update(ramen.id, RecipeChangesDTO(title=_pair(" Рамен ", "Мисо-рамен")))
+
+
+async def test_value_already_in_place_is_not_a_conflict_and_not_a_write(
+    kitchen: Kitchen, ramen: RecipeDTO
+) -> None:
+    await kitchen.update(ramen.id, RecipeChangesDTO(title=_pair("Рамен", "Мисо-рамен")))
+    kitchen.audit.events.clear()
+
+    again = await kitchen.update(ramen.id, RecipeChangesDTO(title=_pair("Рамен", "Мисо-рамен")))
+    nothing = await kitchen.update(ramen.id, RecipeChangesDTO())
+
+    assert again == nothing == kitchen.current(ramen.id)
+    assert kitchen.recipes.replaced == [ramen.id]
+    assert kitchen.uow.commits == 1
+    assert kitchen.audit.events == []
+
+
+async def test_lines_are_compared_by_value(kitchen: Kitchen, ramen: RecipeDTO) -> None:
+    old = (_line(kitchen.kimchi.id, "0.100", Unit.KG, "острое"),)
+    new = (_line(kitchen.kimchi.id, "0.2", Unit.KG, "острое"),)
+
+    updated = await kitchen.update(ramen.id, RecipeChangesDTO(ingredients=_pair(old, new)))
+
+    assert updated.ingredients[0].amount == Decimal("0.2")
+
+
+@pytest.mark.parametrize(
+    ("changes", "error"),
+    [
+        (RecipeChangesDTO(title=_pair("Рамен", " ")), InvalidRecipeTitleError),
+        (RecipeChangesDTO(active_time_minutes=_pair(15, 0)), InvalidActiveTimeError),
+        (
+            RecipeChangesDTO(ingredients=_pair((), (_line(uuid.uuid7(), amount=None),))),
+            InvalidAmountError,
+        ),
+    ],
+    ids=["title", "time", "amount"],
+)
+async def test_new_values_are_checked_before_the_workspace_is_locked(
+    kitchen: Kitchen, ramen: RecipeDTO, changes: RecipeChangesDTO, error: type[AppError]
+) -> None:
+    with pytest.raises(error):
+        await kitchen.update(ramen.id, changes)
+
+    assert kitchen.guard.calls == []
+    assert kitchen.current(ramen.id) == ramen
+
+
+async def test_edit_locks_the_workspace_before_membership(
+    kitchen: Kitchen, ramen: RecipeDTO
+) -> None:
+    await kitchen.update(ramen.id, RecipeChangesDTO(title=_pair("Рамен", "Мисо-рамен")))
+
+    assert kitchen.guard.calls == ["lock_workspace", "hold_membership"]
+
+
+async def test_new_line_with_an_ingredient_out_of_reach_is_reported(
+    kitchen: Kitchen, ramen: RecipeDTO
+) -> None:
+    new = (_line(kitchen.salt.id), _line(kitchen.foreign.id))
+
+    with pytest.raises(UnknownIngredientError) as caught:
+        await kitchen.update(ramen.id, RecipeChangesDTO(ingredients=_pair(_lines(ramen), new)))
+
+    assert caught.value.loc == ("ingredients", 1, "ingredient_id")
+    assert kitchen.current(ramen.id) == ramen
+
+
+async def test_conflict_is_reported_before_unknown_ingredients(
+    kitchen: Kitchen, ramen: RecipeDTO
+) -> None:
+    stale = (_line(kitchen.salt.id),)
+
+    with pytest.raises(EditConflictError):
+        await kitchen.update(
+            ramen.id, RecipeChangesDTO(ingredients=_pair(stale, (_line(kitchen.foreign.id),)))
+        )
+
+
+async def test_edit_of_a_missing_recipe_finds_nothing(kitchen: Kitchen, ramen: RecipeDTO) -> None:
+    stranger = WorkspaceAccessDTO(
+        workspace_id=uuid.uuid7(), user_id=kitchen.access.user_id, role=WorkspaceRole.OWNER
+    )
+    stale = RecipeChangesDTO(title=_pair("Борщ", "Щи"))
+
+    with pytest.raises(RecipeNotFoundError):
+        await kitchen.update(uuid.uuid7(), stale)
+    with pytest.raises(RecipeNotFoundError):
+        await update_recipe(stranger, ramen.id, stale, kitchen.uow, kitchen.audit)
+
+    assert kitchen.current(ramen.id) == ramen
+
+
+@pytest.mark.parametrize(
+    ("workspace", "member"), [(False, True), (True, False)], ids=["no_workspace", "no_membership"]
+)
+async def test_edit_after_access_is_gone_writes_nothing(workspace: bool, member: bool) -> None:
+    kitchen = Kitchen()
+    ramen = await kitchen.create(_recipe())
+    kitchen.guard.workspace, kitchen.guard.member = workspace, member
+
+    with pytest.raises(WorkspaceNotFoundError):
+        await kitchen.update(ramen.id, RecipeChangesDTO(title=_pair("Рамен", "Мисо-рамен")))
+
+    assert kitchen.current(ramen.id) == ramen

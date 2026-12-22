@@ -6,11 +6,23 @@ from fastapi import APIRouter, Depends, Response, status
 from app.api.idempotency import with_idempotency
 from app.api.paths import API_V1_PREFIX, WORKSPACES_PATH
 from app.modules.catalog.routes.dependencies import get_audit_events, get_idempotent_uow, get_uow
-from app.modules.catalog.routes.schemas.recipes import CreateRecipeRequest, RecipeResponse
-from app.modules.catalog.service.dto import RecipeDTO, RecipeInputDTO, RecipeLineInputDTO
+from app.modules.catalog.routes.schemas.recipes import (
+    CreateRecipeRequest,
+    FieldChange,
+    RecipeLineRequest,
+    RecipeResponse,
+    UpdateRecipeRequest,
+)
+from app.modules.catalog.service.dto import (
+    FieldChangeDTO,
+    RecipeChangesDTO,
+    RecipeDTO,
+    RecipeInputDTO,
+    RecipeLineInputDTO,
+)
 from app.modules.catalog.service.ports.audit_events import AuditEvents
 from app.modules.catalog.service.ports.unit_of_work import UnitOfWork
-from app.modules.catalog.service.recipes import create_recipe, get_recipe
+from app.modules.catalog.service.recipes import create_recipe, get_recipe, update_recipe
 from app.modules.identity.routes.dependencies import require_workspace_member
 from app.modules.identity.service.dto import WorkspaceAccessDTO
 
@@ -33,12 +45,32 @@ def _recipe(recipe: RecipeDTO) -> RecipeResponse:
     return RecipeResponse.model_validate(recipe, from_attributes=True)
 
 
+def _lines(lines: list[RecipeLineRequest]) -> tuple[RecipeLineInputDTO, ...]:
+    return tuple(RecipeLineInputDTO(**line.model_dump()) for line in lines)
+
+
 def _input(body: CreateRecipeRequest) -> RecipeInputDTO:
     return RecipeInputDTO(
         title=body.title,
         instructions=body.instructions,
         active_time_minutes=body.active_time_minutes,
-        ingredients=tuple(RecipeLineInputDTO(**line.model_dump()) for line in body.ingredients),
+        ingredients=_lines(body.ingredients),
+    )
+
+
+def _change[T](change: FieldChange[T] | None) -> FieldChangeDTO[T] | None:
+    return None if change is None else FieldChangeDTO(old=change.old, new=change.new)
+
+
+def _changes(body: UpdateRecipeRequest) -> RecipeChangesDTO:
+    lines = body.ingredients
+    return RecipeChangesDTO(
+        title=_change(body.title),
+        instructions=_change(body.instructions),
+        active_time_minutes=_change(body.active_time_minutes),
+        ingredients=None
+        if lines is None
+        else FieldChangeDTO(old=_lines(lines.old), new=_lines(lines.new)),
     )
 
 
@@ -88,3 +120,35 @@ async def get_one_recipe(
     uow: Annotated[UnitOfWork, Depends(get_uow)],
 ) -> RecipeResponse:
     return _recipe(await get_recipe(access=access, recipe_id=recipe_id, uow=uow))
+
+
+@router.patch(
+    "/{recipe_id}",
+    response_model=RecipeResponse,
+    summary="Edit a recipe of a workspace",
+    responses=with_idempotency(
+        {
+            200: {"description": "Recipe as it is now; unchanged if nothing differed"},
+            404: {"description": "No such workspace or recipe, or the user is not a member"},
+            409: {
+                "description": "Someone else has changed these fields meanwhile, see fields"
+                " (edit-conflict); nothing is written"
+            },
+            422: {
+                "description": "Invalid ids or request body, a new value breaks a recipe rule,"
+                " or an ingredient is not available in this workspace (unknown-ingredient)"
+            },
+        }
+    ),
+)
+async def patch_recipe(
+    recipe_id: UUID,
+    body: UpdateRecipeRequest,
+    access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
+    uow: Annotated[UnitOfWork, Depends(get_idempotent_uow)],
+    audit: Annotated[AuditEvents, Depends(get_audit_events)],
+) -> RecipeResponse:
+    updated = await update_recipe(
+        access=access, recipe_id=recipe_id, changes=_changes(body), uow=uow, audit=audit
+    )
+    return _recipe(updated)

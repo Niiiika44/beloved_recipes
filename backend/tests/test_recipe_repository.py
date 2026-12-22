@@ -1,5 +1,6 @@
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -10,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.core.text import search_key
 from app.modules.catalog.domain.enums import Unit
-from app.modules.catalog.infrastructure.models import Ingredient, RecipeIngredient
+from app.modules.catalog.infrastructure.models import Ingredient, Recipe, RecipeIngredient
 from app.modules.catalog.infrastructure.repositories.ingredients import SqlIngredientRepository
 from app.modules.catalog.infrastructure.repositories.recipes import SqlRecipeRepository
 from app.modules.catalog.service.dto import RecipeInputDTO, RecipeLineInputDTO
@@ -221,3 +222,61 @@ async def test_ingredient_is_used_while_some_recipe_has_it(session: AsyncSession
     assert await ingredients.is_used(kimchi)
     assert not await ingredients.is_used(miso)
     assert not await ingredients.is_used(uuid.uuid7())
+
+
+async def test_replaced_recipe_has_only_the_new_fields_and_lines(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    kimchi = await _local(session, workspace_id, "Кимчи")
+    salt = await _shared(session, "соль")
+    repository = SqlRecipeRepository(session)
+    created = await repository.create(
+        workspace_id,
+        await _user(session),
+        _recipe(
+            (kimchi, "1", Unit.G, "a"), (kimchi, "2", Unit.G, "b"), (salt, None, Unit.PINCH, None)
+        ),
+    )
+    neighbour = await repository.create(
+        workspace_id, await _user(session), _recipe((kimchi, "3", Unit.G, "соседний"))
+    )
+    await session.execute(
+        update(Recipe)
+        .where(Recipe.id == created.id)
+        .values(updated_at=datetime(2026, 1, 1, tzinfo=UTC))
+    )
+    wanted = RecipeInputDTO(
+        title="Мисо-рамен",
+        instructions="Тушить",
+        active_time_minutes=None,
+        ingredients=(RecipeLineInputDTO(salt, Decimal("5"), Unit.G, "крупная"),),
+    )
+
+    replaced = await repository.replace(created.id, wanted)
+
+    assert await repository.get(workspace_id, created.id) == replaced
+    assert await repository.get(workspace_id, neighbour.id) == neighbour
+    assert (replaced.title, replaced.instructions, replaced.active_time_minutes) == (
+        "Мисо-рамен",
+        "Тушить",
+        None,
+    )
+    assert [(line.ingredient.name, line.amount, line.note) for line in replaced.ingredients] == [
+        ("Соль", Decimal("5.000"), "крупная")
+    ]
+    stamped = await session.scalar(select(Recipe.updated_at).where(Recipe.id == created.id))
+    assert stamped is not None
+    assert stamped > datetime(2026, 1, 1, tzinfo=UTC)
+
+
+async def test_replaced_recipe_may_lose_all_lines(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    kimchi = await _local(session, workspace_id, "Кимчи")
+    repository = SqlRecipeRepository(session)
+    created = await repository.create(
+        workspace_id, await _user(session), _recipe((kimchi, "1", Unit.G, None))
+    )
+
+    replaced = await repository.replace(created.id, _recipe())
+
+    assert replaced.ingredients == ()
+    assert not await SqlIngredientRepository(session).is_used(kimchi)

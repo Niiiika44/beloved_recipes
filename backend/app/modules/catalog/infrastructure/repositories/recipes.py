@@ -1,7 +1,7 @@
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Row, func, insert, select
+from sqlalchemy import Row, delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.catalog.infrastructure.models import Ingredient, Recipe, RecipeIngredient
@@ -69,19 +69,7 @@ class SqlRecipeRepository:
         )
         result = await self._session.execute(query)
         recipe_id = result.scalar_one()
-        if recipe.ingredients:
-            lines = [
-                {
-                    "recipe_id": recipe_id,
-                    "position": position,
-                    "ingredient_id": line.ingredient_id,
-                    "amount": line.amount,
-                    "unit": line.unit,
-                    "note": line.note,
-                }
-                for position, line in enumerate(recipe.ingredients)
-            ]
-            await self._session.execute(insert(RecipeIngredient).values(lines))
+        await self._write_lines(recipe_id, recipe)
 
         return RecipeDTO(
             id=recipe_id,
@@ -90,6 +78,45 @@ class SqlRecipeRepository:
             active_time_minutes=recipe.active_time_minutes,
             ingredients=await self._lines(recipe_id),
         )
+
+    async def replace(self, recipe_id: UUID, recipe: RecipeInputDTO) -> RecipeDTO:
+        await self._session.execute(
+            update(Recipe)
+            .where(Recipe.id == recipe_id)
+            .values(
+                title=recipe.title,
+                instructions=recipe.instructions,
+                active_time_minutes=recipe.active_time_minutes,
+                updated_at=func.now(),
+            )
+        )
+        await self._session.execute(
+            delete(RecipeIngredient).where(RecipeIngredient.recipe_id == recipe_id)
+        )
+        await self._write_lines(recipe_id, recipe)
+        return RecipeDTO(
+            id=recipe_id,
+            title=recipe.title,
+            instructions=recipe.instructions,
+            active_time_minutes=recipe.active_time_minutes,
+            ingredients=await self._lines(recipe_id),
+        )
+
+    async def _write_lines(self, recipe_id: UUID, recipe: RecipeInputDTO) -> None:
+        if not recipe.ingredients:
+            return
+        lines = [
+            {
+                "recipe_id": recipe_id,
+                "position": position,
+                "ingredient_id": line.ingredient_id,
+                "amount": line.amount,
+                "unit": line.unit,
+                "note": line.note,
+            }
+            for position, line in enumerate(recipe.ingredients)
+        ]
+        await self._session.execute(insert(RecipeIngredient).values(lines))
 
     async def get(self, workspace_id: UUID, recipe_id: UUID) -> RecipeDTO | None:
         query = select(

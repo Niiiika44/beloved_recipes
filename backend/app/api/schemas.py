@@ -23,3 +23,6 @@ class ProblemDetail(BaseModel):
     existing_id: UUID | None = Field(
         None, description="What already exists, for conflicts such as ingredient-exists"
     )
+    fields: list[str] | None = Field(
+        None, description="Fields someone else has changed meanwhile, for edit-conflict"
+    )

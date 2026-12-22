@@ -17,6 +17,7 @@ from app.core.exceptions import (
     AppError,
     ConflictError,
     DependencyUnavailableError,
+    EditConflictError,
     FieldError,
     IdempotencyInProgressError,
     InvalidInputError,
@@ -97,6 +98,8 @@ def extensions_for(error: AppError) -> Mapping[str, Any]:
         return {"quota": error.quota, "limit": error.limit}
     if isinstance(error, AlreadyExistsError):
         return {"existing_id": error.existing_id}
+    if isinstance(error, EditConflictError):
+        return {"fields": list(error.fields)}
     return {}
 
 

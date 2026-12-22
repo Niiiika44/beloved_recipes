@@ -33,6 +33,28 @@ class CreateRecipeRequest(BaseModel):
     )
 
 
+class FieldChange[T](BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    old: T = Field(
+        ..., description="Value as it was read; the change applies only if it is still so"
+    )
+    new: T = Field(..., description="Value to write")
+
+
+class UpdateRecipeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: FieldChange[str] | None = Field(None, description="Omit to keep the title")
+    instructions: FieldChange[str] | None = Field(None, description="Omit to keep the text")
+    active_time_minutes: FieldChange[int | None] | None = Field(
+        None, description="Omit to keep the time; new null removes it"
+    )
+    ingredients: FieldChange[list[RecipeLineRequest]] | None = Field(
+        None, description="Omit to keep the lines; new replaces all of them"
+    )
+
+
 class RecipeLineResponse(BaseModel):
     ingredient: IngredientResponse = Field(..., description="Ingredient of this line")
     amount: Decimal | None = Field(

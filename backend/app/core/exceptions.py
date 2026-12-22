@@ -46,6 +46,14 @@ class AlreadyExistsError(ConflictError):
         self.existing_id = existing_id
 
 
+class EditConflictError(ConflictError):
+    code = "edit_conflict"
+
+    def __init__(self, fields: tuple[str, ...]):
+        super().__init__(f"Changed by someone else meanwhile: {', '.join(fields)}")
+        self.fields = fields
+
+
 class InvalidInputError(AppError):
     pass
 

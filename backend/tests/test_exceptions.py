@@ -24,6 +24,7 @@ from app.core.exceptions import (
     AppError,
     ConflictError,
     DependencyUnavailableError,
+    EditConflictError,
     FieldError,
     InvalidInputError,
     NotAuthenticatedError,
@@ -199,6 +200,10 @@ def _build_app() -> FastAPI:
     @app.get("/t/field")
     async def field() -> None:
         raise InvalidPinError("too_short")
+
+    @app.get("/t/edit-conflict")
+    async def edit_conflict() -> None:
+        raise EditConflictError(("title", "ingredients"))
 
     @app.get("/t/nested-field")
     async def nested_field() -> None:
@@ -588,6 +593,17 @@ async def test_nested_field_error_points_at_the_line_and_its_field(
             "type": "required",
         }
     ]
+
+
+async def test_edit_conflict_names_the_fields_changed_meanwhile(
+    client: httpx.AsyncClient,
+) -> None:
+    response = await client.get("/t/edit-conflict")
+    body = response.json()
+
+    assert response.status_code == 409
+    assert body["type"] == "/problems/edit-conflict"
+    assert body["fields"] == ["title", "ingredients"]
 
 
 def test_field_error_without_a_path_is_located_at_its_field() -> None:
