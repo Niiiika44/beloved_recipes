@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from typing import Any
 from uuid import UUID
 
@@ -8,6 +9,7 @@ from sqlalchemy import (
     String,
     cast,
     delete,
+    exists,
     func,
     null,
     or_,
@@ -20,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 from app.modules.catalog.domain.enums import Unit
-from app.modules.catalog.infrastructure.models import Ingredient, IngredientAlias
+from app.modules.catalog.infrastructure.models import Ingredient, IngredientAlias, RecipeIngredient
 from app.modules.catalog.service.dto import IngredientDTO, IngredientMatchDTO
 
 
@@ -191,3 +193,15 @@ class SqlIngredientRepository:
         result = await self._session.execute(query)
         ingredients = result.scalars()
         return [self._to_dto(i) for i in ingredients]
+
+    async def find_usable(self, workspace_id: UUID, ingredient_ids: Collection[UUID]) -> set[UUID]:
+        query = select(Ingredient.id).where(
+            Ingredient.id.in_(ingredient_ids),
+            or_(Ingredient.workspace_id.is_(None), Ingredient.workspace_id == workspace_id),
+        )
+        result = await self._session.execute(query)
+        return set(result.scalars())
+
+    async def is_used(self, ingredient_id: UUID) -> bool:
+        query = select(exists().where(RecipeIngredient.ingredient_id == ingredient_id))
+        return await self._session.scalar(query) or False

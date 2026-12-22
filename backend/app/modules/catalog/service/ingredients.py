@@ -1,12 +1,13 @@
 from dataclasses import replace
 from uuid import UUID
 
-from app.core.exceptions import QuotaExceededError, WorkspaceNotFoundError
+from app.core.exceptions import QuotaExceededError
 from app.core.text import ALLOWED_FORMAT_CHARACTERS, has_control_characters, search_key
 from app.modules.catalog.domain.enums import MatchRank
 from app.modules.catalog.domain.exceptions import (
     CategoryNotFoundError,
     IngredientExistsError,
+    IngredientInUseError,
     IngredientNotFoundError,
     IngredientReadOnlyError,
 )
@@ -21,6 +22,7 @@ from app.modules.catalog.service.dto import (
 )
 from app.modules.catalog.service.ports.audit_events import AuditEvents
 from app.modules.catalog.service.ports.unit_of_work import UnitOfWork
+from app.modules.catalog.service.workspace_lock import lock_workspace
 from app.modules.identity.service.dto import WorkspaceAccessDTO
 
 INGREDIENT_SEARCH_MAX = 20
@@ -45,17 +47,6 @@ async def search_ingredients(
     for match in sorted(matches, key=lambda match: _best_first(key, match)):
         found.setdefault(match.ingredient.id, match)
     return list(found.values())[:limit]
-
-
-async def _hold_membership(access: WorkspaceAccessDTO, uow: UnitOfWork) -> None:
-    if not await uow.guard.hold_membership(access.workspace_id, access.user_id):
-        raise WorkspaceNotFoundError()
-
-
-async def _lock_workspace(access: WorkspaceAccessDTO, uow: UnitOfWork) -> None:
-    if not await uow.guard.lock_workspace(access.workspace_id):
-        raise WorkspaceNotFoundError()
-    await _hold_membership(access, uow)
 
 
 async def _ensure_category_exists(category_id: UUID | None, uow: UnitOfWork) -> None:
@@ -90,7 +81,7 @@ async def create_local_ingredient(
     name = normalize_ingredient_name(new.name)
     key = search_key(name)
     async with uow:
-        await _lock_workspace(access, uow)
+        await lock_workspace(access, uow)
         await _ensure_category_exists(new.category_id, uow)
         await _ensure_name_is_free(access, key, uow)
         if await uow.ingredients.count_local(access.workspace_id) >= quota:
@@ -125,7 +116,7 @@ async def update_local_ingredient(
 ) -> IngredientDTO:
     name = None if changes.name is None else normalize_ingredient_name(changes.name)
     async with uow:
-        await _lock_workspace(access, uow)
+        await lock_workspace(access, uow)
         current = await _own_ingredient(access, ingredient_id, uow)
         wanted = replace(
             current,
@@ -163,8 +154,10 @@ async def delete_local_ingredient(
     access: WorkspaceAccessDTO, ingredient_id: UUID, uow: UnitOfWork, audit: AuditEvents
 ) -> None:
     async with uow:
-        await _hold_membership(access, uow)
+        await lock_workspace(access, uow)
         await _own_ingredient(access, ingredient_id, uow)
+        if await uow.ingredients.is_used(ingredient_id):
+            raise IngredientInUseError()
         await uow.ingredients.delete_local(ingredient_id)
         await uow.commit()
     audit.ingredient_deleted(access.workspace_id, access.user_id, ingredient_id)

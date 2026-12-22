@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from typing import Protocol
 from uuid import UUID
 
@@ -42,3 +43,9 @@ class IngredientRepository(Protocol):
     async def delete_local(self, ingredient_id: UUID) -> None: ...
 
     async def list_local(self, workspace_id: UUID, limit: int) -> list[IngredientDTO]: ...
+
+    async def find_usable(
+        self, workspace_id: UUID, ingredient_ids: Collection[UUID]
+    ) -> set[UUID]: ...
+
+    async def is_used(self, ingredient_id: UUID) -> bool: ...

@@ -55,9 +55,10 @@ class FieldError(InvalidInputError):
 
     field: ClassVar[str]
 
-    def __init__(self, message: str, reason: str):
+    def __init__(self, message: str, reason: str, loc: tuple[str | int, ...] | None = None):
         super().__init__(message)
         self.reason = reason
+        self.loc = loc or (self.field,)
 
 
 class NotAuthenticatedError(AppError):

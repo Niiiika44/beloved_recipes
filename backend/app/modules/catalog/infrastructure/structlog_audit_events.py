@@ -34,3 +34,11 @@ class StructlogAuditEvents:
             user_id=str(user_id),
             ingredient_id=str(ingredient_id),
         )
+
+    def recipe_created(self, workspace_id: UUID, user_id: UUID, recipe_id: UUID) -> None:
+        self._logger.info(
+            "audit.recipe_created",
+            workspace_id=str(workspace_id),
+            user_id=str(user_id),
+            recipe_id=str(recipe_id),
+        )

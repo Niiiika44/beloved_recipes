@@ -1,0 +1,52 @@
+from decimal import Decimal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.modules.catalog.domain.enums import Unit
+from app.modules.catalog.routes.schemas.ingredients import IngredientResponse
+
+
+class RecipeLineRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ingredient_id: UUID = Field(..., description="A shared ingredient or one of this workspace")
+    amount: Decimal | None = Field(
+        ...,
+        description="Number or string with a dot, up to three decimal places;"
+        " null for pinch and to_taste",
+    )
+    unit: Unit = Field(..., description="Unit of the amount")
+    note: str | None = Field(..., description="Note for this line, up to 200 characters, or null")
+
+
+class CreateRecipeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(..., description="Recipe title, up to 200 characters")
+    instructions: str = Field("", description="How to cook, up to 20 000 characters")
+    active_time_minutes: int | None = Field(
+        None, description="Active cooking time from 1 to 1440 minutes; null if unknown"
+    )
+    ingredients: list[RecipeLineRequest] = Field(
+        default_factory=list, description="Up to 40 lines in the order to show them"
+    )
+
+
+class RecipeLineResponse(BaseModel):
+    ingredient: IngredientResponse = Field(..., description="Ingredient of this line")
+    amount: Decimal | None = Field(
+        ..., description="Amount as a string with three decimal places; null if unmeasured"
+    )
+    unit: Unit = Field(..., description="Unit of the amount")
+    note: str | None = Field(..., description="Note for this line; null if there is none")
+
+
+class RecipeResponse(BaseModel):
+    id: UUID = Field(..., description="Unique recipe identifier")
+    title: str = Field(..., description="Recipe title")
+    instructions: str = Field(..., description="How to cook; may be empty")
+    active_time_minutes: int | None = Field(
+        ..., description="Active cooking time in minutes; null if unknown"
+    )
+    ingredients: list[RecipeLineResponse] = Field(..., description="Lines in their order")

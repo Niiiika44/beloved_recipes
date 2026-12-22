@@ -1,0 +1,223 @@
+import uuid
+from collections.abc import AsyncIterator
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from sqlalchemy import event, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import dispose_engine, get_engine, get_session_factory
+from app.core.text import search_key
+from app.modules.catalog.domain.enums import Unit
+from app.modules.catalog.infrastructure.models import Ingredient, RecipeIngredient
+from app.modules.catalog.infrastructure.repositories.ingredients import SqlIngredientRepository
+from app.modules.catalog.infrastructure.repositories.recipes import SqlRecipeRepository
+from app.modules.catalog.service.dto import RecipeInputDTO, RecipeLineInputDTO
+from app.modules.identity.infrastructure.models import User, Workspace
+
+
+@pytest.fixture
+async def session(migrated_schema: None) -> AsyncIterator[AsyncSession]:
+    get_engine.cache_clear()
+    get_session_factory.cache_clear()
+
+    async with get_session_factory()() as opened:
+        yield opened
+        await opened.rollback()
+
+    await dispose_engine()
+
+
+async def _workspace(session: AsyncSession) -> uuid.UUID:
+    workspace = Workspace(name="Дом")
+    session.add(workspace)
+    await session.flush()
+    return workspace.id
+
+
+async def _user(session: AsyncSession) -> uuid.UUID:
+    user = User(email=f"{uuid.uuid4().hex}@example.com", display_name="Cook")
+    session.add(user)
+    await session.flush()
+    return user.id
+
+
+async def _local(session: AsyncSession, workspace_id: uuid.UUID, name: str) -> uuid.UUID:
+    ingredient = Ingredient(name=name, search_name=search_key(name), workspace_id=workspace_id)
+    session.add(ingredient)
+    await session.flush()
+    return ingredient.id
+
+
+async def _shared(session: AsyncSession, name: str) -> uuid.UUID:
+    found = await session.scalar(select(Ingredient.id).where(Ingredient.search_name == name))
+    assert found is not None
+    return found
+
+
+def _recipe(*lines: tuple[uuid.UUID, str | None, Unit, str | None]) -> RecipeInputDTO:
+    return RecipeInputDTO(
+        title="Рамен",
+        instructions="Сварить",
+        active_time_minutes=15,
+        ingredients=tuple(
+            RecipeLineInputDTO(ingredient, None if amount is None else Decimal(amount), unit, note)
+            for ingredient, amount, unit, note in lines
+        ),
+    )
+
+
+def _statements(session: AsyncSession) -> list[str]:
+    statements: list[str] = []
+
+    def record(*args: Any) -> None:
+        statements.append(args[2])
+
+    event.listen(session.bind.sync_engine, "before_cursor_execute", record)
+    return statements
+
+
+async def test_created_recipe_is_what_is_read_back(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    kimchi = await _local(session, workspace_id, "Кимчи")
+    salt = await _shared(session, "соль")
+    repository = SqlRecipeRepository(session)
+
+    created = await repository.create(
+        workspace_id,
+        await _user(session),
+        _recipe(
+            (kimchi, "0.1", Unit.KG, "острое"),
+            (salt, None, Unit.TO_TASTE, None),
+            (kimchi, "50", Unit.G, "сверху"),
+        ),
+    )
+
+    assert await repository.get(workspace_id, created.id) == created
+    assert (created.title, created.instructions, created.active_time_minutes) == (
+        "Рамен",
+        "Сварить",
+        15,
+    )
+    assert [
+        (line.ingredient.name, line.ingredient.is_local, line.amount, line.unit, line.note)
+        for line in created.ingredients
+    ] == [
+        ("Кимчи", True, Decimal("0.100"), Unit.KG, "острое"),
+        ("Соль", False, None, Unit.TO_TASTE, None),
+        ("Кимчи", True, Decimal("50.000"), Unit.G, "сверху"),
+    ]
+    assert str(created.ingredients[0].amount) == "0.100"
+
+
+async def test_lines_keep_the_order_they_were_written_in(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    names = ["Яблоко", "Абрикос", "Морковь", "Банан"]
+    ids = [await _local(session, workspace_id, name) for name in names]
+
+    created = await SqlRecipeRepository(session).create(
+        workspace_id, await _user(session), _recipe(*[(i, "1", Unit.PIECE, None) for i in ids])
+    )
+    await session.execute(
+        update(RecipeIngredient)
+        .where(RecipeIngredient.recipe_id == created.id, RecipeIngredient.position == 0)
+        .values(note="первым")
+    )
+    found = await SqlRecipeRepository(session).get(workspace_id, created.id)
+
+    assert found is not None
+    assert [line.ingredient.name for line in found.ingredients] == names
+
+
+async def test_recipe_without_ingredients_is_found(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    repository = SqlRecipeRepository(session)
+
+    created = await repository.create(workspace_id, await _user(session), _recipe())
+
+    assert created.ingredients == ()
+    assert await repository.get(workspace_id, created.id) == created
+
+
+async def test_card_shows_the_current_ingredient_name(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    kimchi = await _local(session, workspace_id, "Кимчи")
+    repository = SqlRecipeRepository(session)
+    created = await repository.create(
+        workspace_id, await _user(session), _recipe((kimchi, "1", Unit.G, None))
+    )
+
+    await session.execute(update(Ingredient).where(Ingredient.id == kimchi).values(name="Капуста"))
+    found = await repository.get(workspace_id, created.id)
+
+    assert found is not None
+    assert found.ingredients[0].ingredient.name == "Капуста"
+
+
+async def test_recipe_is_found_only_in_its_workspace(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    other = await _workspace(session)
+    repository = SqlRecipeRepository(session)
+    created = await repository.create(workspace_id, await _user(session), _recipe())
+
+    assert await repository.get(other, created.id) is None
+    assert await repository.get(workspace_id, uuid.uuid7()) is None
+
+
+async def test_count_sees_only_its_workspace(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    other = await _workspace(session)
+    author = await _user(session)
+    repository = SqlRecipeRepository(session)
+    for _ in range(3):
+        await repository.create(workspace_id, author, _recipe())
+    await repository.create(other, author, _recipe())
+
+    assert await repository.count(workspace_id) == 3
+    assert await repository.count(other) == 1
+    assert await repository.count(await _workspace(session)) == 0
+
+
+async def test_full_card_is_read_in_two_queries(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    kimchi = await _local(session, workspace_id, "Кимчи")
+    repository = SqlRecipeRepository(session)
+    created = await repository.create(
+        workspace_id, await _user(session), _recipe(*[(kimchi, "1", Unit.G, None)] * 40)
+    )
+    statements = _statements(session)
+
+    found = await repository.get(workspace_id, created.id)
+
+    assert found is not None
+    assert len(found.ingredients) == 40
+    assert len(statements) == 2
+
+
+async def test_usable_ingredients_are_shared_and_own_ones(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    other = await _workspace(session)
+    own = await _local(session, workspace_id, "Кимчи")
+    foreign = await _local(session, other, "Кимчи")
+    salt = await _shared(session, "соль")
+    repository = SqlIngredientRepository(session)
+
+    usable = await repository.find_usable(workspace_id, {own, foreign, salt, uuid.uuid7()})
+
+    assert usable == {own, salt}
+    assert await repository.find_usable(workspace_id, set()) == set()
+
+
+async def test_ingredient_is_used_while_some_recipe_has_it(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    kimchi = await _local(session, workspace_id, "Кимчи")
+    miso = await _local(session, workspace_id, "Мисо")
+    ingredients = SqlIngredientRepository(session)
+    await SqlRecipeRepository(session).create(
+        workspace_id, await _user(session), _recipe((kimchi, "1", Unit.G, None))
+    )
+
+    assert await ingredients.is_used(kimchi)
+    assert not await ingredients.is_used(miso)
+    assert not await ingredients.is_used(uuid.uuid7())

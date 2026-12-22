@@ -30,3 +30,21 @@ def test_ingredient_events_name_who_where_and_what_but_no_values() -> None:
         },
         {"event": "audit.ingredient_deleted", **common},
     ]
+
+
+def test_recipe_event_names_who_where_and_which_recipe() -> None:
+    workspace_id, user_id, recipe_id = uuid.uuid7(), uuid.uuid7(), uuid.uuid7()
+    audit: AuditEvents = StructlogAuditEvents()
+
+    with structlog.testing.capture_logs() as records:
+        audit.recipe_created(workspace_id, user_id, recipe_id)
+
+    assert records == [
+        {
+            "event": "audit.recipe_created",
+            "workspace_id": str(workspace_id),
+            "user_id": str(user_id),
+            "recipe_id": str(recipe_id),
+            "log_level": "info",
+        }
+    ]

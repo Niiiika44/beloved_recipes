@@ -3,12 +3,14 @@ from typing import Protocol, Self
 
 from app.modules.catalog.service.ports.category_repository import CategoryRepository
 from app.modules.catalog.service.ports.ingredient_repository import IngredientRepository
+from app.modules.catalog.service.ports.recipe_repository import RecipeRepository
 from app.modules.catalog.service.ports.workspace_guard import WorkspaceGuard
 
 
 class UnitOfWork(Protocol):
     categories: CategoryRepository
     ingredients: IngredientRepository
+    recipes: RecipeRepository
     guard: WorkspaceGuard
 
     async def commit(self) -> None: ...

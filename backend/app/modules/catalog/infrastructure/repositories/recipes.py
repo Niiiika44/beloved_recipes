@@ -1,0 +1,108 @@
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import Row, func, insert, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.catalog.infrastructure.models import Ingredient, Recipe, RecipeIngredient
+from app.modules.catalog.service.dto import (
+    IngredientDTO,
+    RecipeDTO,
+    RecipeInputDTO,
+    RecipeLineDTO,
+)
+
+
+class SqlRecipeRepository:
+    def __init__(self, session: AsyncSession):
+        self._session = session
+
+    def _line(self, row: Row[Any]) -> RecipeLineDTO:
+        return RecipeLineDTO(
+            ingredient=IngredientDTO(
+                id=row.ingredient_id,
+                name=row.name,
+                category_id=row.category_id,
+                default_unit=row.default_unit,
+                is_local=row.workspace_id is not None,
+            ),
+            amount=row.amount,
+            unit=row.unit,
+            note=row.note,
+        )
+
+    async def _lines(self, recipe_id: UUID) -> tuple[RecipeLineDTO, ...]:
+        rows = await self._session.execute(
+            select(
+                RecipeIngredient.ingredient_id,
+                RecipeIngredient.amount,
+                RecipeIngredient.unit,
+                RecipeIngredient.note,
+                Ingredient.name,
+                Ingredient.category_id,
+                Ingredient.default_unit,
+                Ingredient.workspace_id,
+            )
+            .join(Ingredient, Ingredient.id == RecipeIngredient.ingredient_id)
+            .where(RecipeIngredient.recipe_id == recipe_id)
+            .order_by(RecipeIngredient.position)
+        )
+        return tuple(self._line(row) for row in rows)
+
+    async def count(self, workspace_id: UUID) -> int:
+        query = select(func.count()).select_from(Recipe).where(Recipe.workspace_id == workspace_id)
+        return await self._session.scalar(query) or 0
+
+    async def create(self, workspace_id: UUID, user_id: UUID, recipe: RecipeInputDTO) -> RecipeDTO:
+        query = (
+            insert(Recipe)
+            .values(
+                workspace_id=workspace_id,
+                title=recipe.title,
+                instructions=recipe.instructions,
+                active_time_minutes=recipe.active_time_minutes,
+                created_by=user_id,
+                created_at=func.now(),
+                updated_at=func.now(),
+            )
+            .returning(Recipe.id)
+        )
+        result = await self._session.execute(query)
+        recipe_id = result.scalar_one()
+        if recipe.ingredients:
+            lines = [
+                {
+                    "recipe_id": recipe_id,
+                    "position": position,
+                    "ingredient_id": line.ingredient_id,
+                    "amount": line.amount,
+                    "unit": line.unit,
+                    "note": line.note,
+                }
+                for position, line in enumerate(recipe.ingredients)
+            ]
+            await self._session.execute(insert(RecipeIngredient).values(lines))
+
+        return RecipeDTO(
+            id=recipe_id,
+            title=recipe.title,
+            instructions=recipe.instructions,
+            active_time_minutes=recipe.active_time_minutes,
+            ingredients=await self._lines(recipe_id),
+        )
+
+    async def get(self, workspace_id: UUID, recipe_id: UUID) -> RecipeDTO | None:
+        query = select(
+            Recipe.id, Recipe.title, Recipe.instructions, Recipe.active_time_minutes
+        ).where(Recipe.workspace_id == workspace_id, Recipe.id == recipe_id)
+        result = await self._session.execute(query)
+        recipe = result.one_or_none()
+        if recipe is None:
+            return None
+        return RecipeDTO(
+            id=recipe.id,
+            title=recipe.title,
+            instructions=recipe.instructions,
+            active_time_minutes=recipe.active_time_minutes,
+            ingredients=await self._lines(recipe_id),
+        )

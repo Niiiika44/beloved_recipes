@@ -14,6 +14,7 @@ from app.modules.catalog.domain.enums import Unit
 from app.modules.catalog.domain.exceptions import (
     CategoryNotFoundError,
     IngredientExistsError,
+    IngredientInUseError,
     IngredientNotFoundError,
     IngredientReadOnlyError,
     InvalidIngredientNameError,
@@ -256,6 +257,17 @@ async def test_deleted_ingredient_disappears_and_is_audited(kitchen: Kitchen) ->
     ]
 
 
+async def test_ingredient_used_in_a_recipe_is_not_deleted(kitchen: Kitchen) -> None:
+    kimchi = kitchen.own("Кимчи")
+    kitchen.ingredients.used.add(kimchi.id)
+
+    with pytest.raises(IngredientInUseError):
+        await kitchen.delete(kimchi.id)
+
+    assert kitchen.ingredients.stored[kimchi.id].dto == kimchi
+    assert kitchen.untouched()
+
+
 async def test_shared_ingredient_can_be_neither_changed_nor_deleted(kitchen: Kitchen) -> None:
     salt = kitchen.ingredients.keep("Соль")
 
@@ -291,7 +303,7 @@ async def test_locks_are_taken_in_the_common_order(kitchen: Kitchen) -> None:
 
     kitchen.guard.calls.clear()
     await kitchen.delete(kimchi.id)
-    assert kitchen.guard.calls == ["hold_membership"]
+    assert kitchen.guard.calls == ["lock_workspace", "hold_membership"]
 
 
 @pytest.mark.parametrize(

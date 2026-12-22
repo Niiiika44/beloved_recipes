@@ -1,9 +1,12 @@
 import uuid
+from decimal import Decimal
 
 from sqlalchemy import (
     Enum,
     ForeignKey,
     Index,
+    Numeric,
+    SmallInteger,
     String,
     text,
 )
@@ -74,3 +77,41 @@ class IngredientAlias(Base):
     )
     alias: Mapped[str]
     search_alias: Mapped[str] = mapped_column(String(collation="C"), primary_key=True, unique=True)
+
+
+class Recipe(IdMixin, TimestampMixin, Base):
+    """Model of recipe"""
+
+    __tablename__ = "recipes"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        index=True,
+    )
+    title: Mapped[str]
+    instructions: Mapped[str]
+    active_time_minutes: Mapped[int | None] = mapped_column(SmallInteger)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+
+
+class RecipeIngredient(Base):
+    """Join table model for recipes and ingredients models"""
+
+    __tablename__ = "recipe_ingredients"
+
+    recipe_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("recipes.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    ingredient_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("ingredients.id", deferrable=True, initially="DEFERRED"),
+        index=True,
+    )
+    position: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(10, 3))
+    unit: Mapped[Unit] = mapped_column(
+        Enum(Unit, name="unit", values_callable=lambda e: [m.value for m in e]),
+    )
+    note: Mapped[str | None]

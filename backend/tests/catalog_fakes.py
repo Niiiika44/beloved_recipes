@@ -7,9 +7,17 @@ from uuid import UUID
 
 from app.core.text import search_key
 from app.modules.catalog.domain.enums import Unit
-from app.modules.catalog.service.dto import CategoryDTO, IngredientDTO, IngredientMatchDTO
+from app.modules.catalog.service.dto import (
+    CategoryDTO,
+    IngredientDTO,
+    IngredientMatchDTO,
+    RecipeDTO,
+    RecipeInputDTO,
+    RecipeLineDTO,
+)
 from app.modules.catalog.service.ports.category_repository import CategoryRepository
 from app.modules.catalog.service.ports.ingredient_repository import IngredientRepository
+from app.modules.catalog.service.ports.recipe_repository import RecipeRepository
 from app.modules.catalog.service.ports.workspace_guard import WorkspaceGuard
 
 
@@ -39,6 +47,7 @@ class FakeIngredients:
         self.stored: dict[UUID, StoredIngredient] = {}
         self.aliases: dict[str, UUID] = {}
         self.listed: list[tuple[UUID, int]] = []
+        self.used: set[UUID] = set()
 
     async def search(self, workspace_id: UUID, prefix: str, limit: int) -> list[IngredientMatchDTO]:
         self.searches.append((workspace_id, prefix, limit))
@@ -124,6 +133,51 @@ class FakeIngredients:
         self.listed.append((workspace_id, limit))
         return [item.dto for item in self._local(workspace_id)][:limit]
 
+    async def find_usable(self, workspace_id: UUID, ingredient_ids: Collection[UUID]) -> set[UUID]:
+        return {
+            ingredient_id
+            for ingredient_id in ingredient_ids
+            if ingredient_id in self.stored
+            and self.stored[ingredient_id].workspace_id in (None, workspace_id)
+        }
+
+    async def is_used(self, ingredient_id: UUID) -> bool:
+        return ingredient_id in self.used
+
+
+class FakeRecipes:
+    def __init__(self, ingredients: FakeIngredients) -> None:
+        self.ingredients = ingredients
+        self.stored: dict[UUID, tuple[UUID, RecipeDTO]] = {}
+
+    async def count(self, workspace_id: UUID) -> int:
+        return sum(1 for owner, _ in self.stored.values() if owner == workspace_id)
+
+    async def create(self, workspace_id: UUID, user_id: UUID, recipe: RecipeInputDTO) -> RecipeDTO:
+        lines = tuple(
+            RecipeLineDTO(
+                ingredient=self.ingredients.stored[line.ingredient_id].dto,
+                amount=line.amount,
+                unit=line.unit,
+                note=line.note,
+            )
+            for line in recipe.ingredients
+        )
+        created = RecipeDTO(
+            id=uuid.uuid7(),
+            title=recipe.title,
+            instructions=recipe.instructions,
+            active_time_minutes=recipe.active_time_minutes,
+            ingredients=lines,
+        )
+        self.stored[created.id] = (workspace_id, created)
+        self.ingredients.used.update(line.ingredient_id for line in recipe.ingredients)
+        return created
+
+    async def get(self, workspace_id: UUID, recipe_id: UUID) -> RecipeDTO | None:
+        owner, recipe = self.stored.get(recipe_id, (None, None))
+        return recipe if owner == workspace_id else None
+
 
 class FakeGuard:
     def __init__(self, workspace: bool = True, member: bool = True) -> None:
@@ -146,8 +200,10 @@ class FakeCatalogUnitOfWork:
         ingredients: FakeIngredients,
         categories: FakeCategories | None = None,
         guard: FakeGuard | None = None,
+        recipes: FakeRecipes | None = None,
     ) -> None:
         self.ingredients: IngredientRepository = ingredients
+        self.recipes: RecipeRepository = recipes or FakeRecipes(ingredients)
         self.categories: CategoryRepository = categories or FakeCategories()
         self.guard: WorkspaceGuard = guard or FakeGuard()
         self.commits = 0
@@ -181,3 +237,6 @@ class FakeCatalogAudit:
 
     def ingredient_deleted(self, workspace_id: UUID, user_id: UUID, ingredient_id: UUID) -> None:
         self.events.append(("deleted", workspace_id, user_id, ingredient_id))
+
+    def recipe_created(self, workspace_id: UUID, user_id: UUID, recipe_id: UUID) -> None:
+        self.events.append(("recipe_created", workspace_id, user_id, recipe_id))

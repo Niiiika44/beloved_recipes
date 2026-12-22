@@ -4,6 +4,8 @@ from typing import Literal
 LineProblem = Literal["empty", "too_long", "bad_characters"]
 
 ALLOWED_FORMAT_CHARACTERS = frozenset({"‍"})
+TEXT_LINE_BREAKS = ("\r\n", "\r", "\v", "\f")
+TEXT_KEPT_CHARACTERS = ALLOWED_FORMAT_CHARACTERS | {"\n"}
 
 
 def has_control_characters(value: str, allowed: frozenset[str] = frozenset()) -> bool:
@@ -15,6 +17,18 @@ def has_control_characters(value: str, allowed: frozenset[str] = frozenset()) ->
 
 def normalize_line(raw: str) -> str:
     return unicodedata.normalize("NFC", raw).strip()
+
+
+def normalize_text(raw: str) -> str:
+    text = raw
+    for line_break in TEXT_LINE_BREAKS:
+        text = text.replace(line_break, "\n")
+    printable = "".join(
+        character
+        for character in text.replace("\t", " ")
+        if character in TEXT_KEPT_CHARACTERS or not unicodedata.category(character).startswith("C")
+    )
+    return unicodedata.normalize("NFC", printable).strip()
 
 
 def line_problem(line: str, max_length: int) -> LineProblem | None:

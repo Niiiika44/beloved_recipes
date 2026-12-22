@@ -1,0 +1,247 @@
+import uuid
+from typing import Any
+
+import httpx
+import pytest
+from catalog_cook import Cook, add_local, new_cook
+from fastapi import FastAPI
+from sqlalchemy import func, select
+
+from app.core.db import get_session_factory
+from app.modules.catalog.infrastructure.models import Ingredient, Recipe
+
+RECIPES = "/api/v1/workspaces/{workspace_id}/recipes"
+
+
+def _path(cook: Cook) -> str:
+    return RECIPES.format(workspace_id=cook.workspace_id)
+
+
+async def _salt() -> uuid.UUID:
+    async with get_session_factory()() as session:
+        found = await session.scalar(select(Ingredient.id).where(Ingredient.search_name == "соль"))
+    assert found is not None
+    return found
+
+
+async def _recipes() -> int:
+    async with get_session_factory()() as session:
+        total = await session.scalar(select(func.count()).select_from(Recipe))
+    return total or 0
+
+
+def _line(ingredient_id: uuid.UUID, amount: Any = "1", unit: str = "g", note: Any = None) -> Any:
+    return {"ingredient_id": str(ingredient_id), "amount": amount, "unit": unit, "note": note}
+
+
+@pytest.fixture
+async def cook(client: httpx.AsyncClient) -> Cook:
+    return await new_cook(client, "cook")
+
+
+async def test_created_recipe_opens_as_it_was_answered(cook: Cook) -> None:
+    kimchi = await add_local(cook, "Кимчи")
+    salt = await _salt()
+    body = {
+        "title": "  Рамен ",
+        "instructions": "Сва\u00adрить",
+        "active_time_minutes": 15,
+        "ingredients": [_line(kimchi, 0.1, "kg", "острое"), _line(salt, None, "to_taste")],
+    }
+
+    created = await cook.send("POST", _path(cook), body)
+    opened = await cook.send("GET", f"{_path(cook)}/{created.json()['id']}")
+
+    assert created.status_code == 201
+    assert created.headers["location"] == f"{_path(cook)}/{created.json()['id']}"
+    assert opened.status_code == 200
+    assert opened.json() == created.json()
+    assert created.json() == {
+        "id": created.json()["id"],
+        "title": "Рамен",
+        "instructions": "Сварить",
+        "active_time_minutes": 15,
+        "ingredients": [
+            {
+                "ingredient": {
+                    "id": str(kimchi),
+                    "name": "Кимчи",
+                    "category_id": None,
+                    "default_unit": None,
+                    "is_local": True,
+                },
+                "amount": "0.100",
+                "unit": "kg",
+                "note": "острое",
+            },
+            {
+                "ingredient": {
+                    "id": str(salt),
+                    "name": "Соль",
+                    "category_id": opened.json()["ingredients"][1]["ingredient"]["category_id"],
+                    "default_unit": opened.json()["ingredients"][1]["ingredient"]["default_unit"],
+                    "is_local": False,
+                },
+                "amount": None,
+                "unit": "to_taste",
+                "note": None,
+            },
+        ],
+    }
+    assert opened.headers["cache-control"] == "no-store"
+
+
+async def test_only_the_title_is_required(cook: Cook) -> None:
+    created = await cook.send("POST", _path(cook), {"title": "Набросок"})
+
+    assert created.status_code == 201
+    assert (created.json()["instructions"], created.json()["active_time_minutes"]) == ("", None)
+    assert created.json()["ingredients"] == []
+
+
+@pytest.mark.parametrize(
+    ("amount", "reason"),
+    [(0, "not_positive"), (-1, "not_positive"), ("0.0001", "too_precise"), (None, "required")],
+)
+async def test_bad_amount_points_at_its_line(cook: Cook, amount: Any, reason: str) -> None:
+    salt = await _salt()
+    body = {"title": "Рамен", "ingredients": [_line(salt), _line(salt, amount)]}
+
+    response = await cook.send("POST", _path(cook), body)
+
+    assert response.status_code == 422
+    assert response.json()["type"] == "/problems/recipe-amount-invalid"
+    assert response.json()["errors"][0]["loc"] == ["body", "ingredients", 1, "amount"]
+    assert response.json()["errors"][0]["type"] == reason
+    assert await _recipes() == 0
+
+
+@pytest.mark.parametrize("amount", ["NaN", "1e400", '"0,1"', "true"])
+async def test_amount_that_is_not_a_finite_number_is_refused(cook: Cook, amount: str) -> None:
+    salt = await _salt()
+    line = f'{{"ingredient_id": "{salt}", "amount": {amount}, "unit": "g", "note": null}}'
+
+    response = await cook.client.post(
+        _path(cook),
+        content=f'{{"title": "Рамен", "ingredients": [{line}]}}',
+        headers={**cook.headers, "Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["type"] == "/problems/validation-error"
+    assert response.json()["errors"][0]["loc"] == ["body", "ingredients", 0, "amount"]
+
+
+async def test_line_must_spell_out_its_note(cook: Cook) -> None:
+    salt = await _salt()
+    line = {"ingredient_id": str(salt), "amount": "1", "unit": "g"}
+
+    response = await cook.send("POST", _path(cook), {"title": "Рамен", "ingredients": [line]})
+
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["loc"] == ["body", "ingredients", 0, "note"]
+
+
+async def test_ingredient_of_another_workspace_is_unknown(client: httpx.AsyncClient) -> None:
+    cook = await new_cook(client, "cook")
+    stranger = await new_cook(client, "stranger")
+    foreign = await add_local(stranger, "Кимчи")
+    body = {"title": "Рамен", "ingredients": [_line(await _salt()), _line(foreign)]}
+
+    response = await cook.send("POST", _path(cook), body)
+
+    assert response.status_code == 422
+    assert response.json()["type"] == "/problems/unknown-ingredient"
+    assert response.json()["errors"][0]["loc"] == ["body", "ingredients", 1, "ingredient_id"]
+
+
+async def test_recipe_of_another_workspace_is_like_a_missing_one(
+    client: httpx.AsyncClient,
+) -> None:
+    cook = await new_cook(client, "cook")
+    stranger = await new_cook(client, "stranger")
+    theirs = (await stranger.send("POST", _path(stranger), {"title": "Борщ"})).json()["id"]
+
+    foreign = await cook.send("GET", f"{_path(cook)}/{theirs}")
+    missing = await cook.send("GET", f"{_path(cook)}/{uuid.uuid7()}")
+    their_workspace = await cook.send("GET", f"{_path(stranger)}/{theirs}")
+
+    assert foreign.status_code == missing.status_code == 404
+    assert foreign.json()["type"] == missing.json()["type"] == "/problems/recipe-not-found"
+    assert their_workspace.status_code == 404
+    assert their_workspace.json()["type"] == "/problems/workspace-not-found"
+
+
+async def test_recipes_need_a_session_and_a_nickname(client: httpx.AsyncClient) -> None:
+    newcomer = await new_cook(client, None)
+
+    anonymous = await client.post(_path(newcomer), json={"title": "Борщ"})
+    unnamed = await newcomer.send("POST", _path(newcomer), {"title": "Борщ"})
+
+    assert anonymous.status_code == 401
+    assert unnamed.status_code == 403
+    assert await _recipes() == 0
+
+
+async def test_body_must_be_json_without_extra_fields(cook: Cook) -> None:
+    as_text = await cook.client.post(
+        _path(cook),
+        content='{"title": "Борщ"}',
+        headers={**cook.headers, "Content-Type": "text/plain"},
+    )
+    extra = await cook.send("POST", _path(cook), {"title": "Борщ", "source": "блог"})
+
+    assert as_text.status_code == 422
+    assert extra.status_code == 422
+    assert await _recipes() == 0
+
+
+async def test_repeated_creation_with_one_key_makes_one_recipe(cook: Cook) -> None:
+    first = await cook.send("POST", _path(cook), {"title": "Борщ"}, key="recipe-1")
+    again = await cook.send("POST", _path(cook), {"title": "Борщ"}, key="recipe-1")
+
+    assert (first.status_code, again.status_code) == (201, 201)
+    assert again.json() == first.json()
+    assert again.headers["location"] == first.headers["location"]
+    assert again.headers["idempotent-replayed"] == "true"
+    assert await _recipes() == 1
+
+
+async def test_ingredient_in_a_recipe_is_kept_until_the_recipe_lets_it_go(cook: Cook) -> None:
+    kimchi = await add_local(cook, "Кимчи")
+    miso = await add_local(cook, "Мисо")
+    await cook.send("POST", _path(cook), {"title": "Рамен", "ingredients": [_line(kimchi)]})
+
+    used = await cook.send("DELETE", f"{cook.path}/{kimchi}")
+    free = await cook.send("DELETE", f"{cook.path}/{miso}")
+
+    assert used.status_code == 409
+    assert used.json()["type"] == "/problems/ingredient-in-use"
+    assert free.status_code == 204
+    async with get_session_factory()() as session:
+        assert await session.get(Ingredient, kimchi) is not None
+
+
+async def test_workspace_with_recipes_on_its_own_ingredients_can_be_deleted(cook: Cook) -> None:
+    kimchi = await add_local(cook, "Кимчи")
+    await cook.send("POST", _path(cook), {"title": "Рамен", "ingredients": [_line(kimchi)]})
+
+    response = await cook.send("DELETE", f"/api/v1/workspaces/{cook.workspace_id}")
+
+    assert response.status_code == 204
+    assert await _recipes() == 0
+
+
+def test_recipes_are_described_in_openapi(app: FastAPI) -> None:
+    paths = app.openapi()["paths"]
+    create = paths["/api/v1/workspaces/{workspace_id}/recipes"]["post"]
+    read = paths["/api/v1/workspaces/{workspace_id}/recipes/{recipe_id}"]["get"]
+    delete = paths["/api/v1/workspaces/{workspace_id}/ingredients/{ingredient_id}"]["delete"]
+
+    assert create["summary"] == "Add a recipe to a workspace"
+    assert "quota-exceeded" in create["responses"]["409"]["description"]
+    assert "unknown-ingredient" in create["responses"]["422"]["description"]
+    assert "Location" in create["responses"]["201"]["description"]
+    assert read["summary"] == "Open a recipe of a workspace"
+    assert "recipe" in read["responses"]["404"]["description"]
+    assert "ingredient-in-use" in delete["responses"]["409"]["description"]

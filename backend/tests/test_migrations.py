@@ -37,6 +37,8 @@ EXPECTED_TABLES = {
     "ingredient_categories",
     "ingredients",
     "ingredient_aliases",
+    "recipes",
+    "recipe_ingredients",
 }
 REVISION_BEFORE_IDENTITIES = "0001"
 REVISION_BEFORE_NICKNAMES = "0002"
@@ -49,6 +51,7 @@ REVISION_BEFORE_INVITE_EMAIL_DROP = "0008"
 REVISION_BEFORE_IDEMPOTENCY_KEYS = "0009"
 REVISION_BEFORE_CATALOG = "0010"
 REVISION_BEFORE_SEED = "0011"
+REVISION_BEFORE_RECIPES = "0012"
 SEED_SNAPSHOT = ALEMBIC_DIR / "versions" / "data" / "0012_ingredients.json"
 PASSWORD_HASH = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo"
 
@@ -1663,6 +1666,7 @@ async def test_database_has_exactly_the_seed_of_the_snapshot() -> None:
 
 @pytest.mark.usefixtures("_restores_head")
 async def test_repeated_seed_repairs_damaged_rows_without_duplicates() -> None:
+    await _migrate(command.downgrade, REVISION_BEFORE_RECIPES)
     async with get_engine().begin() as connection:
         for statement in (
             "UPDATE ingredients SET name = 'X', default_unit = NULL, category_id = NULL,"
@@ -1781,3 +1785,143 @@ def test_migrations_do_not_import_the_application() -> None:
     )
 
     assert importing == []
+
+
+async def _new_recipe(
+    connection: AsyncConnection, workspace_id: uuid.UUID, ingredient_id: uuid.UUID | None = None
+) -> uuid.UUID:
+    identifier = uuid.uuid7()
+    await connection.execute(
+        text(
+            "INSERT INTO recipes (id, workspace_id, title, instructions)"
+            " VALUES (:id, :workspace, 'Рамен', '')"
+        ),
+        {"id": identifier, "workspace": workspace_id},
+    )
+    if ingredient_id is not None:
+        await connection.execute(
+            text(
+                "INSERT INTO recipe_ingredients (recipe_id, position, ingredient_id, amount, unit)"
+                " VALUES (:recipe, 0, :ingredient, 0.1, 'kg')"
+            ),
+            {"recipe": identifier, "ingredient": ingredient_id},
+        )
+    return identifier
+
+
+async def test_recipe_columns_have_agreed_types_and_nullability() -> None:
+    async with get_engine().connect() as connection:
+        rows = await connection.execute(
+            text(
+                "SELECT table_name, column_name, udt_name, is_nullable,"
+                " numeric_precision, numeric_scale FROM information_schema.columns"
+                " WHERE table_name IN ('recipes', 'recipe_ingredients')"
+            )
+        )
+        columns = {f"{row[0]}.{row[1]}": tuple(row[2:]) for row in rows}
+
+    assert columns == {
+        "recipes.id": ("uuid", "NO", None, None),
+        "recipes.workspace_id": ("uuid", "NO", None, None),
+        "recipes.title": ("varchar", "NO", None, None),
+        "recipes.instructions": ("varchar", "NO", None, None),
+        "recipes.active_time_minutes": ("int2", "YES", 16, 0),
+        "recipes.created_by": ("uuid", "YES", None, None),
+        "recipes.created_at": ("timestamptz", "NO", None, None),
+        "recipes.updated_at": ("timestamptz", "NO", None, None),
+        "recipe_ingredients.recipe_id": ("uuid", "NO", None, None),
+        "recipe_ingredients.position": ("int2", "NO", 16, 0),
+        "recipe_ingredients.ingredient_id": ("uuid", "NO", None, None),
+        "recipe_ingredients.amount": ("numeric", "YES", 10, 3),
+        "recipe_ingredients.unit": ("unit", "NO", None, None),
+        "recipe_ingredients.note": ("varchar", "YES", None, None),
+    }
+
+
+async def test_recipe_foreign_keys_have_agreed_rules() -> None:
+    async with get_engine().connect() as connection:
+        rows = await connection.execute(
+            text(
+                "SELECT conname, confdeltype::text, condeferrable, condeferred FROM pg_constraint"
+                " WHERE contype = 'f'"
+                " AND conrelid IN ('recipes'::regclass, 'recipe_ingredients'::regclass)"
+            )
+        )
+        rules = {row[0]: tuple(row[1:]) for row in rows}
+
+    assert rules == {
+        "recipes_workspace_id_fkey": ("c", False, False),
+        "recipes_created_by_fkey": ("n", False, False),
+        "recipe_ingredients_recipe_id_fkey": ("c", False, False),
+        "recipe_ingredients_ingredient_id_fkey": ("a", True, True),
+    }
+
+
+async def test_workspace_with_a_recipe_on_its_own_ingredient_can_be_deleted() -> None:
+    async with get_engine().begin() as connection:
+        workspace_id = await _new_workspace(connection)
+        kimchi = await _new_ingredient(connection, "кимчи", workspace_id)
+        await _new_recipe(connection, workspace_id, kimchi)
+
+    async with get_engine().begin() as connection:
+        await connection.execute(
+            text("DELETE FROM workspaces WHERE id = :id"), {"id": workspace_id}
+        )
+
+    async with get_engine().connect() as connection:
+        left = await connection.scalar(
+            text(
+                "SELECT (SELECT count(*) FROM recipes) + (SELECT count(*) FROM recipe_ingredients)"
+                " + (SELECT count(*) FROM ingredients WHERE workspace_id IS NOT NULL)"
+            )
+        )
+    assert left == 0
+
+
+async def test_ingredient_in_a_recipe_cannot_be_deleted_by_commit_time() -> None:
+    async with get_engine().begin() as connection:
+        workspace_id = await _new_workspace(connection)
+        kimchi = await _new_ingredient(connection, "кимчи", workspace_id)
+        await _new_recipe(connection, workspace_id, kimchi)
+
+    async with get_engine().connect() as connection:
+        transaction = await connection.begin()
+        deleted = await connection.execute(
+            text("DELETE FROM ingredients WHERE id = :id"), {"id": kimchi}
+        )
+        assert deleted.rowcount == 1
+        with pytest.raises(IntegrityError, match="recipe_ingredients_ingredient_id_fkey"):
+            await transaction.commit()
+
+    async with get_engine().begin() as connection:
+        kept = await connection.scalar(
+            text("SELECT count(*) FROM ingredients WHERE id = :id"), {"id": kimchi}
+        )
+        await connection.execute(
+            text("DELETE FROM workspaces WHERE id = :id"), {"id": workspace_id}
+        )
+    assert kept == 1
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_recipes_downgrade_refuses_while_recipes_exist() -> None:
+    async with get_engine().begin() as connection:
+        await _new_recipe(connection, await _new_workspace(connection))
+
+    with pytest.raises(RuntimeError, match="Cannot downgrade: 1 recipes"):
+        await _migrate(command.downgrade, REVISION_BEFORE_RECIPES)
+
+    async with get_engine().connect() as connection:
+        assert {"recipes", "recipe_ingredients"} <= await _tables(connection)
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_downgrade_before_recipes_keeps_the_shared_unit_type() -> None:
+    await _migrate(command.downgrade, REVISION_BEFORE_RECIPES)
+
+    async with get_engine().connect() as connection:
+        tables = await _tables(connection)
+        unit_left = await _type_exists(connection, "unit")
+    assert not {"recipes", "recipe_ingredients"} & tables
+    assert {"ingredients", "ingredient_aliases"} <= tables
+    assert unit_left

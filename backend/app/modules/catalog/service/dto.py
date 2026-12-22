@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import Enum
 from typing import Final
 from uuid import UUID
@@ -48,3 +49,36 @@ class IngredientChangesDTO:
     name: str | None = None
     category_id: UUID | Unset | None = UNSET
     default_unit: Unit | Unset | None = UNSET
+
+
+@dataclass(frozen=True, slots=True)
+class RecipeLineInputDTO:
+    ingredient_id: UUID
+    amount: Decimal | None
+    unit: Unit
+    note: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class RecipeInputDTO:
+    title: str
+    instructions: str
+    active_time_minutes: int | None
+    ingredients: tuple[RecipeLineInputDTO, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RecipeLineDTO:
+    ingredient: IngredientDTO
+    amount: Decimal | None
+    unit: Unit
+    note: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class RecipeDTO:
+    id: UUID
+    title: str
+    instructions: str
+    active_time_minutes: int | None
+    ingredients: tuple[RecipeLineDTO, ...]

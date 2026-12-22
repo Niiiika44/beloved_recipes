@@ -194,6 +194,7 @@ async def patch_ingredient(
                 " (ingredient-read-only)"
             },
             404: {"description": "No such workspace or ingredient, or the user is not a member"},
+            409: {"description": "The ingredient is used in recipes (ingredient-in-use)"},
             422: {"description": "Workspace id or ingredient id is not a UUID"},
         }
     ),

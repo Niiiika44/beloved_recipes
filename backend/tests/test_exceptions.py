@@ -34,6 +34,7 @@ from app.core.exceptions import (
     WorkspaceNotFoundError,
 )
 from app.main import create_app
+from app.modules.catalog.domain.exceptions import InvalidAmountError
 
 CORE_EXCEPTIONS = Path(__file__).resolve().parents[1] / "app" / "core" / "exceptions.py"
 PROBLEM_JSON = "application/problem+json"
@@ -198,6 +199,10 @@ def _build_app() -> FastAPI:
     @app.get("/t/field")
     async def field() -> None:
         raise InvalidPinError("too_short")
+
+    @app.get("/t/nested-field")
+    async def nested_field() -> None:
+        raise InvalidAmountError("required", 3)
 
     @app.get("/t/quota")
     async def quota() -> None:
@@ -566,6 +571,27 @@ async def test_field_error_points_at_field_and_reason(client: httpx.AsyncClient)
     assert body["errors"] == [
         {"loc": ["body", "pin"], "msg": "Pin is invalid", "type": "too_short"}
     ]
+
+
+async def test_nested_field_error_points_at_the_line_and_its_field(
+    client: httpx.AsyncClient,
+) -> None:
+    response = await client.get("/t/nested-field")
+    body = response.json()
+
+    assert response.status_code == 422
+    assert body["type"] == "/problems/recipe-amount-invalid"
+    assert body["errors"] == [
+        {
+            "loc": ["body", "ingredients", 3, "amount"],
+            "msg": "Amount is required for this unit",
+            "type": "required",
+        }
+    ]
+
+
+def test_field_error_without_a_path_is_located_at_its_field() -> None:
+    assert InvalidPinError("too_short").loc == ("pin",)
 
 
 async def test_other_invalid_input_has_no_errors(client: httpx.AsyncClient) -> None:

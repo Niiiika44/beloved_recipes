@@ -1,13 +1,16 @@
 from collections.abc import Mapping
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from app.core.exceptions import (
     AlreadyExistsError,
+    ConflictError,
     FieldError,
     NotFoundError,
     PermissionDeniedError,
 )
 from app.core.text import LineProblem
+
+AmountProblem = Literal["not_allowed", "required", "not_positive", "too_large", "too_precise"]
 
 
 class InvalidIngredientNameError(FieldError):
@@ -48,3 +51,93 @@ class CategoryNotFoundError(FieldError):
 
     def __init__(self) -> None:
         super().__init__("Category is not found", "not_found")
+
+
+class IngredientInUseError(ConflictError):
+    code = "ingredient_in_use"
+
+    def __init__(self) -> None:
+        super().__init__("Ingredient is used in recipes")
+
+
+class InvalidRecipeTitleError(FieldError):
+    code = "recipe_title_invalid"
+    field = "title"
+
+    messages: ClassVar[Mapping[LineProblem, str]] = {
+        "empty": "Recipe title is empty",
+        "too_long": "Recipe title is too long",
+        "bad_characters": "Recipe title contains control characters",
+    }
+
+    def __init__(self, reason: LineProblem):
+        super().__init__(self.messages[reason], reason)
+
+
+class InvalidInstructionsError(FieldError):
+    code = "recipe_instructions_invalid"
+    field = "instructions"
+
+    def __init__(self) -> None:
+        super().__init__("Recipe instructions are too long", "too_long")
+
+
+class InvalidActiveTimeError(FieldError):
+    code = "recipe_active_time_invalid"
+    field = "active_time_minutes"
+
+    def __init__(self) -> None:
+        super().__init__("Active time is out of range", "out_of_range")
+
+
+class TooManyIngredientsError(FieldError):
+    code = "too_many_ingredients"
+    field = "ingredients"
+
+    def __init__(self) -> None:
+        super().__init__("Recipe has too many ingredients", "too_many")
+
+
+class InvalidAmountError(FieldError):
+    code = "recipe_amount_invalid"
+    field = "amount"
+
+    messages: ClassVar[Mapping[AmountProblem, str]] = {
+        "not_allowed": "This unit takes no amount",
+        "required": "Amount is required for this unit",
+        "not_positive": "Amount must be positive",
+        "too_large": "Amount is too large",
+        "too_precise": "Amount has too many decimal places",
+    }
+
+    def __init__(self, reason: AmountProblem, index: int):
+        super().__init__(self.messages[reason], reason, ("ingredients", index, self.field))
+
+
+class InvalidNoteError(FieldError):
+    code = "recipe_note_invalid"
+    field = "note"
+
+    messages: ClassVar[Mapping[LineProblem, str]] = {
+        "empty": "Ingredient note is empty",
+        "too_long": "Ingredient note is too long",
+        "bad_characters": "Ingredient note contains control characters",
+    }
+
+    def __init__(self, reason: LineProblem, index: int):
+        super().__init__(self.messages[reason], reason, ("ingredients", index, self.field))
+
+
+class UnknownIngredientError(FieldError):
+    code = "unknown_ingredient"
+    field = "ingredient_id"
+
+    def __init__(self, index: int):
+        super().__init__("Ingredient is not found", "not_found", ("ingredients", index, self.field))
+
+
+class RecipeNotFoundError(NotFoundError):
+    code = "recipe_not_found"
+
+    def __init__(self) -> None:
+        super().__init__("Recipe is not found")

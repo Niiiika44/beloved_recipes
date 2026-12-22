@@ -88,7 +88,7 @@ def headers_for(error: AppError) -> Mapping[str, str] | None:
 
 def errors_for(error: AppError) -> list[dict[str, Any]] | None:
     if isinstance(error, FieldError):
-        return [{"loc": ["body", error.field], "msg": error.message, "type": error.reason}]
+        return [{"loc": ["body", *error.loc], "msg": error.message, "type": error.reason}]
     return None
 
 
