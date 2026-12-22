@@ -1093,3 +1093,61 @@ async def test_invite_created_while_its_author_leaves_is_revoked_with_the_depart
         assert invite is not None
         assert invite.revoked_at is not None
         assert await session.get(Membership, leaver.id) is None
+
+
+async def _someone_waits_for_a_lock(factory: async_sessionmaker[AsyncSession]) -> None:
+    async with asyncio.timeout(5):
+        while True:
+            async with factory() as session:
+                waiting = await session.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity"
+                        " WHERE wait_event_type = 'Lock' AND datname = current_database()"
+                    )
+                )
+            if waiting:
+                return
+            await asyncio.sleep(0.01)
+
+
+async def test_owner_opening_their_link_while_creating_an_invite_does_not_deadlock(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    token = new_invite_token()
+    async with committing_factory() as session:
+        owner = await _user(session)
+        workspace = await _workspace(session, owner)
+        await _invite(session, workspace, owner, token_hash=_hash(token))
+        await session.commit()
+        now = await _now(session)
+    access = WorkspaceAccessDTO(
+        workspace_id=workspace.id, user_id=owner.id, role=WorkspaceRole.OWNER
+    )
+    gate = Gate(patience_seconds=5)
+    creating = asyncio.create_task(
+        create_invite(
+            access,
+            MeetingUnitOfWork(committing_factory, gate),
+            FakeLimiter(),
+            FakeEvents(),
+            FakeAudit(),
+            "https://recipes.example.org",
+            now,
+        )
+    )
+    async with asyncio.timeout(5):
+        await gate.reached.wait()
+    accepting = asyncio.create_task(
+        _accept(committing_factory, owner, token, SqlAlchemyUnitOfWork(committing_factory))
+    )
+    try:
+        await _someone_waits_for_a_lock(committing_factory)
+    finally:
+        gate.opened.set()
+    created, accepted = await asyncio.gather(creating, accepting)
+
+    assert accepted.role == WorkspaceRole.OWNER
+    author = await _scalar(
+        committing_factory, "SELECT created_by FROM invites WHERE id = :id", id=created.invite.id
+    )
+    assert author == owner.id

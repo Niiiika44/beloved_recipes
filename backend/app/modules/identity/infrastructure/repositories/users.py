@@ -35,7 +35,7 @@ class SqlUserRepository:
     async def _fetch(self, user_id: UUID, *, for_update: bool) -> UserDTO | None:
         query = select(User).where(User.id == user_id)
         if for_update:
-            query = query.with_for_update()
+            query = query.with_for_update(key_share=True)
         result = await self._session.execute(query)
         user = result.scalar_one_or_none()
         return self._to_dto(user)
