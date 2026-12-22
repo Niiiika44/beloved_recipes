@@ -385,3 +385,54 @@ def test_recipe_edit_is_described_in_openapi(app: FastAPI) -> None:
     assert edit["summary"] == "Edit a recipe of a workspace"
     assert "edit-conflict" in edit["responses"]["409"]["description"]
     assert "unknown-ingredient" in edit["responses"]["422"]["description"]
+
+
+async def test_deleted_recipe_is_gone_and_lets_its_ingredients_go(cook: Cook) -> None:
+    kimchi = await add_local(cook, "Кимчи")
+    ramen = await _ramen(cook, _line(kimchi))
+    path = f"{_path(cook)}/{ramen['id']}"
+
+    deleted = await cook.send("DELETE", path)
+    opened = await cook.send("GET", path)
+    again = await cook.send("DELETE", path)
+    ingredient = await cook.send("DELETE", f"{cook.path}/{kimchi}")
+
+    assert deleted.status_code == 204
+    assert deleted.content == b""
+    assert opened.status_code == 404
+    assert again.status_code == 404
+    assert again.json()["type"] == "/problems/recipe-not-found"
+    assert ingredient.status_code == 204
+    assert await _recipes() == 0
+
+
+async def test_repeated_deletion_with_one_key_is_answered_as_the_first(cook: Cook) -> None:
+    ramen = await _ramen(cook)
+    path = f"{_path(cook)}/{ramen['id']}"
+
+    first = await cook.send("DELETE", path, key="delete-1")
+    again = await cook.send("DELETE", path, key="delete-1")
+
+    assert (first.status_code, again.status_code) == (204, 204)
+    assert again.headers["idempotent-replayed"] == "true"
+
+
+async def test_recipe_of_another_workspace_cannot_be_deleted(client: httpx.AsyncClient) -> None:
+    cook = await new_cook(client, "cook")
+    stranger = await new_cook(client, "stranger")
+    theirs = await _ramen(stranger)
+
+    response = await cook.send("DELETE", f"{_path(cook)}/{theirs['id']}")
+
+    assert response.status_code == 404
+    assert response.json()["type"] == "/problems/recipe-not-found"
+    assert await _recipes() == 1
+
+
+def test_recipe_deletion_is_described_in_openapi(app: FastAPI) -> None:
+    delete = app.openapi()["paths"]["/api/v1/workspaces/{workspace_id}/recipes/{recipe_id}"][
+        "delete"
+    ]
+
+    assert delete["summary"] == "Delete a recipe of a workspace"
+    assert "deleted before" in delete["responses"]["404"]["description"]

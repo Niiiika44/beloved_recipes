@@ -463,6 +463,7 @@ MUTATIONS = {
     ("delete", "/api/v1/workspaces/{workspace_id}/ingredients/{ingredient_id}"),
     ("post", "/api/v1/workspaces/{workspace_id}/recipes"),
     ("patch", "/api/v1/workspaces/{workspace_id}/recipes/{recipe_id}"),
+    ("delete", "/api/v1/workspaces/{workspace_id}/recipes/{recipe_id}"),
 }
 
 

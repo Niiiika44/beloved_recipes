@@ -102,6 +102,15 @@ class SqlRecipeRepository:
             ingredients=await self._lines(recipe_id),
         )
 
+    async def delete(self, workspace_id: UUID, recipe_id: UUID) -> bool:
+        query = (
+            delete(Recipe)
+            .where(Recipe.workspace_id == workspace_id, Recipe.id == recipe_id)
+            .returning(Recipe.id)
+        )
+        result = await self._session.execute(query)
+        return result.scalar_one_or_none() is not None
+
     async def _write_lines(self, recipe_id: UUID, recipe: RecipeInputDTO) -> None:
         if not recipe.ingredients:
             return

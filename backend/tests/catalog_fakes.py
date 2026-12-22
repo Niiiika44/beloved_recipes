@@ -189,6 +189,12 @@ class FakeRecipes:
         owner, recipe = self.stored.get(recipe_id, (None, None))
         return recipe if owner == workspace_id else None
 
+    async def delete(self, workspace_id: UUID, recipe_id: UUID) -> bool:
+        if await self.get(workspace_id, recipe_id) is None:
+            return False
+        del self.stored[recipe_id]
+        return True
+
 
 class FakeGuard:
     def __init__(self, workspace: bool = True, member: bool = True) -> None:
@@ -256,3 +262,6 @@ class FakeCatalogAudit:
         self, workspace_id: UUID, user_id: UUID, recipe_id: UUID, fields: Sequence[str]
     ) -> None:
         self.events.append(("recipe_updated", workspace_id, user_id, recipe_id, *fields))
+
+    def recipe_deleted(self, workspace_id: UUID, user_id: UUID, recipe_id: UUID) -> None:
+        self.events.append(("recipe_deleted", workspace_id, user_id, recipe_id))

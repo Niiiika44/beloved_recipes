@@ -67,3 +67,21 @@ def test_recipe_edit_event_names_the_changed_fields_but_no_values() -> None:
             "log_level": "info",
         }
     ]
+
+
+def test_recipe_deletion_event_names_who_where_and_which_recipe() -> None:
+    workspace_id, user_id, recipe_id = uuid.uuid7(), uuid.uuid7(), uuid.uuid7()
+    audit: AuditEvents = StructlogAuditEvents()
+
+    with structlog.testing.capture_logs() as records:
+        audit.recipe_deleted(workspace_id, user_id, recipe_id)
+
+    assert records == [
+        {
+            "event": "audit.recipe_deleted",
+            "workspace_id": str(workspace_id),
+            "user_id": str(user_id),
+            "recipe_id": str(recipe_id),
+            "log_level": "info",
+        }
+    ]

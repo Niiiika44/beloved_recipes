@@ -160,3 +160,14 @@ async def update_recipe(
         await uow.commit()
     audit.recipe_updated(access.workspace_id, access.user_id, recipe_id, fields=changed)
     return updated
+
+
+async def delete_recipe(
+    access: WorkspaceAccessDTO, recipe_id: UUID, uow: UnitOfWork, audit: AuditEvents
+) -> None:
+    async with uow:
+        await lock_workspace(access, uow)
+        if not await uow.recipes.delete(access.workspace_id, recipe_id):
+            raise RecipeNotFoundError()
+        await uow.commit()
+    audit.recipe_deleted(access.workspace_id, access.user_id, recipe_id)

@@ -22,7 +22,12 @@ from app.modules.catalog.service.dto import (
 )
 from app.modules.catalog.service.ports.audit_events import AuditEvents
 from app.modules.catalog.service.ports.unit_of_work import UnitOfWork
-from app.modules.catalog.service.recipes import create_recipe, get_recipe, update_recipe
+from app.modules.catalog.service.recipes import (
+    create_recipe,
+    delete_recipe,
+    get_recipe,
+    update_recipe,
+)
 from app.modules.identity.routes.dependencies import require_workspace_member
 from app.modules.identity.service.dto import WorkspaceAccessDTO
 
@@ -152,3 +157,28 @@ async def patch_recipe(
         access=access, recipe_id=recipe_id, changes=_changes(body), uow=uow, audit=audit
     )
     return _recipe(updated)
+
+
+@router.delete(
+    "/{recipe_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Delete a recipe of a workspace",
+    responses=with_idempotency(
+        {
+            204: {"description": "Recipe and its lines are deleted"},
+            404: {
+                "description": "No such workspace or recipe, or the user is not a member;"
+                " a recipe deleted before is not found either"
+            },
+            422: {"description": "Workspace id or recipe id is not a UUID"},
+        }
+    ),
+)
+async def delete_one_recipe(
+    recipe_id: UUID,
+    access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
+    uow: Annotated[UnitOfWork, Depends(get_idempotent_uow)],
+    audit: Annotated[AuditEvents, Depends(get_audit_events)],
+) -> None:
+    await delete_recipe(access=access, recipe_id=recipe_id, uow=uow, audit=audit)

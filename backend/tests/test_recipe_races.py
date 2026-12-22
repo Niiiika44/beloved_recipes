@@ -12,7 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.core.exceptions import EditConflictError, QuotaExceededError
 from app.modules.catalog.domain.enums import Unit
-from app.modules.catalog.domain.exceptions import IngredientInUseError, UnknownIngredientError
+from app.modules.catalog.domain.exceptions import (
+    IngredientInUseError,
+    RecipeNotFoundError,
+    UnknownIngredientError,
+)
 from app.modules.catalog.infrastructure.models import Ingredient, Recipe
 from app.modules.catalog.infrastructure.repositories.ingredients import SqlIngredientRepository
 from app.modules.catalog.infrastructure.repositories.recipes import SqlRecipeRepository
@@ -25,7 +29,12 @@ from app.modules.catalog.service.dto import (
     RecipeLineInputDTO,
 )
 from app.modules.catalog.service.ingredients import delete_local_ingredient
-from app.modules.catalog.service.recipes import create_recipe, get_recipe, update_recipe
+from app.modules.catalog.service.recipes import (
+    create_recipe,
+    delete_recipe,
+    get_recipe,
+    update_recipe,
+)
 from app.modules.identity.domain.enums import WorkspaceRole
 from app.modules.identity.infrastructure.models import Membership, User, Workspace
 from app.modules.identity.service.dto import WorkspaceAccessDTO
@@ -56,6 +65,10 @@ class GatedRecipes(SqlRecipeRepository):
     async def replace(self, *args: Any) -> RecipeDTO:
         await self._gate.meet()
         return await super().replace(*args)
+
+    async def delete(self, *args: Any) -> bool:
+        await self._gate.meet()
+        return await super().delete(*args)
 
 
 class GatedIngredients(SqlIngredientRepository):
@@ -248,3 +261,19 @@ async def test_simultaneous_edits_of_one_field_keep_the_first(
     assert second.fields == ("title",)
     stored = await get_recipe(access, ramen.id, SqlAlchemyCatalogUnitOfWork(factory))
     assert stored.title == "Мисо-рамен"
+
+
+async def test_edit_waiting_behind_a_deletion_finds_no_recipe(
+    factory: Factory, access: WorkspaceAccessDTO
+) -> None:
+    ramen = await _ramen(factory, access)
+
+    deleted, refused = await _second_waits_for_the_first(
+        factory,
+        lambda uow: delete_recipe(access, ramen.id, uow, FakeCatalogAudit()),
+        _edit(access, ramen.id, RecipeChangesDTO(title=FieldChangeDTO("Рамен", "Мисо-рамен"))),
+    )
+
+    assert deleted is None
+    assert isinstance(refused, RecipeNotFoundError)
+    assert await _count(factory, Recipe) == 0

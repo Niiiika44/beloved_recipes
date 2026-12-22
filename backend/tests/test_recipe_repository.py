@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from sqlalchemy import event, select, update
+from sqlalchemy import event, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import dispose_engine, get_engine, get_session_factory
@@ -280,3 +280,37 @@ async def test_replaced_recipe_may_lose_all_lines(session: AsyncSession) -> None
 
     assert replaced.ingredients == ()
     assert not await SqlIngredientRepository(session).is_used(kimchi)
+
+
+async def test_deleted_recipe_takes_its_lines_and_frees_its_ingredients(
+    session: AsyncSession,
+) -> None:
+    workspace_id = await _workspace(session)
+    kimchi = await _local(session, workspace_id, "Кимчи")
+    recipes = SqlRecipeRepository(session)
+    created = await recipes.create(
+        workspace_id, await _user(session), _recipe((kimchi, "1", Unit.G, None))
+    )
+    neighbour = await recipes.create(workspace_id, await _user(session), _recipe())
+
+    assert await recipes.delete(workspace_id, created.id)
+
+    assert await recipes.get(workspace_id, created.id) is None
+    assert await recipes.get(workspace_id, neighbour.id) == neighbour
+    lines = await session.scalar(
+        select(func.count())
+        .select_from(RecipeIngredient)
+        .where(RecipeIngredient.recipe_id == created.id)
+    )
+    assert lines == 0
+    assert not await SqlIngredientRepository(session).is_used(kimchi)
+
+
+async def test_recipe_is_deleted_only_from_its_workspace(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    recipes = SqlRecipeRepository(session)
+    created = await recipes.create(workspace_id, await _user(session), _recipe())
+
+    assert not await recipes.delete(await _workspace(session), created.id)
+    assert not await recipes.delete(workspace_id, uuid.uuid7())
+    assert await recipes.get(workspace_id, created.id) == created

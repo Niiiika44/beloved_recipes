@@ -35,7 +35,12 @@ from app.modules.catalog.service.dto import (
     RecipeInputDTO,
     RecipeLineInputDTO,
 )
-from app.modules.catalog.service.recipes import create_recipe, get_recipe, update_recipe
+from app.modules.catalog.service.recipes import (
+    create_recipe,
+    delete_recipe,
+    get_recipe,
+    update_recipe,
+)
 from app.modules.identity.domain.enums import WorkspaceRole
 from app.modules.identity.service.dto import WorkspaceAccessDTO
 
@@ -67,7 +72,10 @@ class Kitchen:
         return [recipe for _, recipe in self.recipes.stored.values()]
 
     def untouched(self) -> bool:
-        return not self.stored() and self.uow.commits == 0 and self.audit.events == []
+        return not self.stored() and self.untouched_since_setup()
+
+    def untouched_since_setup(self) -> bool:
+        return self.uow.commits == 0 and self.audit.events == []
 
 
 def _line(
@@ -465,3 +473,47 @@ async def test_edit_after_access_is_gone_writes_nothing(workspace: bool, member:
         await kitchen.update(ramen.id, RecipeChangesDTO(title=_pair("Рамен", "Мисо-рамен")))
 
     assert kitchen.current(ramen.id) == ramen
+
+
+async def test_deleted_recipe_is_gone_and_audited(kitchen: Kitchen, ramen: RecipeDTO) -> None:
+    await delete_recipe(kitchen.access, ramen.id, kitchen.uow, kitchen.audit)
+
+    assert kitchen.stored() == []
+    assert kitchen.uow.commits == 1
+    assert kitchen.guard.calls == ["lock_workspace", "hold_membership"]
+    assert kitchen.audit.events == [
+        ("recipe_deleted", kitchen.access.workspace_id, kitchen.access.user_id, ramen.id)
+    ]
+
+
+async def test_recipe_deleted_before_or_never_here_is_not_found(
+    kitchen: Kitchen, ramen: RecipeDTO
+) -> None:
+    stranger = WorkspaceAccessDTO(
+        workspace_id=uuid.uuid7(), user_id=kitchen.access.user_id, role=WorkspaceRole.OWNER
+    )
+    await delete_recipe(kitchen.access, ramen.id, kitchen.uow, kitchen.audit)
+    other = await kitchen.create(_recipe())
+    kitchen.audit.events.clear()
+    kitchen.uow.commits = 0
+
+    for access, recipe_id in [(kitchen.access, ramen.id), (stranger, other.id)]:
+        with pytest.raises(RecipeNotFoundError):
+            await delete_recipe(access, recipe_id, kitchen.uow, kitchen.audit)
+
+    assert kitchen.stored() == [other]
+    assert kitchen.untouched_since_setup()
+
+
+@pytest.mark.parametrize(
+    ("workspace", "member"), [(False, True), (True, False)], ids=["no_workspace", "no_membership"]
+)
+async def test_delete_after_access_is_gone_keeps_the_recipe(workspace: bool, member: bool) -> None:
+    kitchen = Kitchen()
+    ramen = await kitchen.create(_recipe())
+    kitchen.guard.workspace, kitchen.guard.member = workspace, member
+
+    with pytest.raises(WorkspaceNotFoundError):
+        await delete_recipe(kitchen.access, ramen.id, kitchen.uow, kitchen.audit)
+
+    assert kitchen.stored() == [ramen]
