@@ -4,7 +4,7 @@ from typing import Literal
 LineProblem = Literal["empty", "too_long", "bad_characters"]
 
 ALLOWED_FORMAT_CHARACTERS = frozenset({"‍"})
-TEXT_LINE_BREAKS = ("\r\n", "\r", "\v", "\f")
+TEXT_LINE_BREAKS = ("\r\n", "\r", "\v", "\f", "\x85", "\u2028", "\u2029")
 TEXT_KEPT_CHARACTERS = ALLOWED_FORMAT_CHARACTERS | {"\n"}
 
 
