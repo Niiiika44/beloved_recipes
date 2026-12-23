@@ -39,6 +39,8 @@ EXPECTED_TABLES = {
     "ingredient_aliases",
     "recipes",
     "recipe_ingredients",
+    "tags",
+    "recipe_tags",
 }
 REVISION_BEFORE_IDENTITIES = "0001"
 REVISION_BEFORE_NICKNAMES = "0002"
@@ -52,6 +54,7 @@ REVISION_BEFORE_IDEMPOTENCY_KEYS = "0009"
 REVISION_BEFORE_CATALOG = "0010"
 REVISION_BEFORE_SEED = "0011"
 REVISION_BEFORE_RECIPES = "0012"
+REVISION_BEFORE_TAGS = "0013"
 SEED_SNAPSHOT = ALEMBIC_DIR / "versions" / "data" / "0012_ingredients.json"
 PASSWORD_HASH = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo"
 
@@ -1925,3 +1928,138 @@ async def test_downgrade_before_recipes_keeps_the_shared_unit_type() -> None:
     assert not {"recipes", "recipe_ingredients"} & tables
     assert {"ingredients", "ingredient_aliases"} <= tables
     assert unit_left
+
+
+async def _new_tag(
+    connection: AsyncConnection,
+    name: str,
+    workspace_id: uuid.UUID,
+    recipe_id: uuid.UUID | None = None,
+) -> uuid.UUID:
+    identifier = uuid.uuid7()
+    await connection.execute(
+        text(
+            "INSERT INTO tags (id, name, search_name, workspace_id)"
+            " VALUES (:id, :name, :name, :workspace)"
+        ),
+        {"id": identifier, "name": name, "workspace": workspace_id},
+    )
+    if recipe_id is not None:
+        await connection.execute(
+            text("INSERT INTO recipe_tags (recipe_id, tag_id) VALUES (:recipe, :tag)"),
+            {"recipe": recipe_id, "tag": identifier},
+        )
+    return identifier
+
+
+async def test_tag_columns_have_agreed_types_nullability_and_collation() -> None:
+    async with get_engine().connect() as connection:
+        rows = await connection.execute(
+            text(
+                "SELECT table_name, column_name, udt_name, is_nullable, collation_name"
+                " FROM information_schema.columns WHERE table_name IN ('tags', 'recipe_tags')"
+            )
+        )
+        columns = {f"{row[0]}.{row[1]}": tuple(row[2:]) for row in rows}
+
+    assert columns == {
+        "tags.id": ("uuid", "NO", None),
+        "tags.workspace_id": ("uuid", "NO", None),
+        "tags.name": ("varchar", "NO", None),
+        "tags.search_name": ("varchar", "NO", "C"),
+        "tags.created_by": ("uuid", "YES", None),
+        "tags.created_at": ("timestamptz", "NO", None),
+        "tags.updated_at": ("timestamptz", "NO", None),
+        "recipe_tags.recipe_id": ("uuid", "NO", None),
+        "recipe_tags.tag_id": ("uuid", "NO", None),
+    }
+
+
+async def test_tag_foreign_keys_and_indexes_are_as_agreed() -> None:
+    async with get_engine().connect() as connection:
+        keys = await connection.execute(
+            text(
+                "SELECT conname, confdeltype::text, condeferrable FROM pg_constraint"
+                " WHERE contype = 'f' AND conrelid IN ('tags'::regclass, 'recipe_tags'::regclass)"
+            )
+        )
+        rules = {row[0]: tuple(row[1:]) for row in keys}
+        rows = await connection.execute(
+            text(
+                "SELECT indexname, substring(indexdef FROM '[(].*$') FROM pg_indexes"
+                " WHERE tablename IN ('tags', 'recipe_tags')"
+            )
+        )
+        indexes = {row[0]: row[1] for row in rows}
+
+    assert rules == {
+        "tags_workspace_id_fkey": ("c", False),
+        "tags_created_by_fkey": ("n", False),
+        "recipe_tags_recipe_id_fkey": ("c", False),
+        "recipe_tags_tag_id_fkey": ("c", False),
+    }
+    assert indexes == {
+        "tags_pkey": "(id)",
+        "tags_created_by_idx": "(created_by)",
+        "tags_workspace_id_search_name_key": "(workspace_id, search_name)",
+        "recipe_tags_pkey": "(recipe_id, tag_id)",
+        "recipe_tags_tag_id_idx": "(tag_id)",
+    }
+
+
+async def test_tag_name_is_unique_within_its_workspace_only() -> None:
+    async with get_engine().connect() as connection:
+        workspace_id = await _new_workspace(connection)
+        await _new_tag(connection, "завтрак", workspace_id)
+        await _new_tag(connection, "завтрак", await _new_workspace(connection))
+
+        with pytest.raises(IntegrityError, match="tags_workspace_id_search_name_key"):
+            await _new_tag(connection, "завтрак", workspace_id)
+
+
+async def test_workspace_with_tagged_recipes_can_be_deleted() -> None:
+    async with get_engine().begin() as connection:
+        workspace_id = await _new_workspace(connection)
+        kimchi = await _new_ingredient(connection, "кимчи", workspace_id)
+        recipe_id = await _new_recipe(connection, workspace_id, kimchi)
+        await _new_tag(connection, "завтрак", workspace_id, recipe_id)
+
+    async with get_engine().begin() as connection:
+        await connection.execute(
+            text("DELETE FROM workspaces WHERE id = :id"), {"id": workspace_id}
+        )
+
+    async with get_engine().connect() as connection:
+        left = await connection.scalar(
+            text(
+                "SELECT (SELECT count(*) FROM tags) + (SELECT count(*) FROM recipe_tags)"
+                " + (SELECT count(*) FROM recipes)"
+            )
+        )
+    assert left == 0
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_tags_downgrade_refuses_even_while_no_recipe_has_them() -> None:
+    async with get_engine().begin() as connection:
+        await _new_tag(connection, "завтрак", await _new_workspace(connection))
+
+    with pytest.raises(RuntimeError, match="Cannot downgrade: 1 tags"):
+        await _migrate(command.downgrade, REVISION_BEFORE_TAGS)
+
+    async with get_engine().connect() as connection:
+        assert {"tags", "recipe_tags"} <= await _tables(connection)
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_downgrade_before_tags_keeps_the_recipes() -> None:
+    async with get_engine().begin() as connection:
+        await _new_recipe(connection, await _new_workspace(connection))
+
+    await _migrate(command.downgrade, REVISION_BEFORE_TAGS)
+
+    async with get_engine().connect() as connection:
+        tables = await _tables(connection)
+        kept = await connection.scalar(text("SELECT count(*) FROM recipes"))
+    assert not {"tags", "recipe_tags"} & tables
+    assert kept == 1

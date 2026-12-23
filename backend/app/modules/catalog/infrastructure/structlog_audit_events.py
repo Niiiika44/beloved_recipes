@@ -61,3 +61,27 @@ class StructlogAuditEvents:
             user_id=str(user_id),
             recipe_id=str(recipe_id),
         )
+
+    def tag_created(self, workspace_id: UUID, user_id: UUID, tag_id: UUID) -> None:
+        self._logger.info(
+            "audit.tag_created",
+            workspace_id=str(workspace_id),
+            user_id=str(user_id),
+            tag_id=str(tag_id),
+        )
+
+    def tag_renamed(self, workspace_id: UUID, user_id: UUID, tag_id: UUID) -> None:
+        self._logger.info(
+            "audit.tag_renamed",
+            workspace_id=str(workspace_id),
+            user_id=str(user_id),
+            tag_id=str(tag_id),
+        )
+
+    def tag_deleted(self, workspace_id: UUID, user_id: UUID, tag_id: UUID) -> None:
+        self._logger.info(
+            "audit.tag_deleted",
+            workspace_id=str(workspace_id),
+            user_id=str(user_id),
+            tag_id=str(tag_id),
+        )

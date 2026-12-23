@@ -2,12 +2,17 @@ from dataclasses import replace
 from uuid import UUID
 
 from app.core.exceptions import EditConflictError, QuotaExceededError
-from app.modules.catalog.domain.exceptions import RecipeNotFoundError, UnknownIngredientError
+from app.modules.catalog.domain.exceptions import (
+    RecipeNotFoundError,
+    UnknownIngredientError,
+    UnknownTagError,
+)
 from app.modules.catalog.domain.quotas import RECIPES_PER_WORKSPACE
 from app.modules.catalog.domain.recipes import (
     check_active_time,
     check_amount,
     check_ingredients_count,
+    check_tags_count,
     normalize_instructions,
     normalize_note,
     normalize_recipe_title,
@@ -34,6 +39,12 @@ def _checked_lines(lines: tuple[RecipeLineInputDTO, ...]) -> tuple[RecipeLineInp
     return tuple(checked)
 
 
+def _distinct_tags(tag_ids: tuple[UUID, ...]) -> tuple[UUID, ...]:
+    distinct = tuple(dict.fromkeys(tag_ids))
+    check_tags_count(len(distinct))
+    return distinct
+
+
 def _checked(recipe: RecipeInputDTO) -> RecipeInputDTO:
     title = normalize_recipe_title(recipe.title)
     instructions = normalize_instructions(recipe.instructions)
@@ -43,6 +54,7 @@ def _checked(recipe: RecipeInputDTO) -> RecipeInputDTO:
         instructions=instructions,
         active_time_minutes=recipe.active_time_minutes,
         ingredients=_checked_lines(recipe.ingredients),
+        tag_ids=_distinct_tags(recipe.tag_ids),
     )
 
 
@@ -70,12 +82,38 @@ async def _ensure_usable(
             raise UnknownIngredientError(index)
 
 
+async def _ensure_tags(
+    access: WorkspaceAccessDTO, sent: tuple[UUID, ...], wanted: set[UUID], uow: UnitOfWork
+) -> None:
+    existing = await uow.tags.find_existing(access.workspace_id, wanted)
+    for index, tag_id in enumerate(sent):
+        if tag_id in wanted and tag_id not in existing:
+            raise UnknownTagError(index)
+
+
 def _merge[T](field: str, current: T, change: FieldChangeDTO[T] | None, conflicts: list[str]) -> T:
     if change is None or change.new == current:
         return current
     if change.old != current:
         conflicts.append(field)
     return change.new
+
+
+def _added_tags(change: FieldChangeDTO[tuple[UUID, ...]]) -> set[UUID]:
+    return set(change.new) - set(change.old)
+
+
+def _merge_tags(
+    current: tuple[UUID, ...], change: FieldChangeDTO[tuple[UUID, ...]] | None
+) -> tuple[UUID, ...]:
+    if change is None:
+        return current
+    removed = set(change.old) - set(change.new)
+    merged = (set(current) | _added_tags(change)) - removed
+    if merged == set(current):
+        return current
+    check_tags_count(len(merged))
+    return tuple(sorted(merged))
 
 
 def _as_input(recipe: RecipeDTO) -> RecipeInputDTO:
@@ -87,6 +125,7 @@ def _as_input(recipe: RecipeDTO) -> RecipeInputDTO:
             RecipeLineInputDTO(line.ingredient.id, line.amount, line.unit, line.note)
             for line in recipe.ingredients
         ),
+        tag_ids=recipe.tag_ids,
     )
 
 
@@ -103,6 +142,7 @@ async def create_recipe(
         if await uow.recipes.count(access.workspace_id) >= quota:
             raise QuotaExceededError("recipes", quota)
         await _ensure_usable(access, recipe_checked.ingredients, uow)
+        await _ensure_tags(access, recipe.tag_ids, set(recipe_checked.tag_ids), uow)
         created = await uow.recipes.create(access.workspace_id, access.user_id, recipe_checked)
         await uow.commit()
     audit.recipe_created(access.workspace_id, access.user_id, created.id)
@@ -147,15 +187,18 @@ async def update_recipe(
         )
         if conflicts:
             raise EditConflictError(tuple(conflicts))
+        wanted = replace(wanted, tag_ids=_merge_tags(before.tag_ids, checked.tag_ids))
         changed = [
             field
-            for field in ("title", "instructions", "active_time_minutes", "ingredients")
+            for field in ("title", "instructions", "active_time_minutes", "ingredients", "tag_ids")
             if getattr(wanted, field) != getattr(before, field)
         ]
         if not changed:
             return current
         if "ingredients" in changed:
             await _ensure_usable(access, wanted.ingredients, uow)
+        if checked.tag_ids is not None and "tag_ids" in changed:
+            await _ensure_tags(access, checked.tag_ids.new, _added_tags(checked.tag_ids), uow)
         updated = await uow.recipes.replace(recipe_id, wanted)
         await uow.commit()
     audit.recipe_updated(access.workspace_id, access.user_id, recipe_id, fields=changed)

@@ -9,6 +9,7 @@ from app.modules.catalog.domain.exceptions import (
     InvalidNoteError,
     InvalidRecipeTitleError,
     TooManyIngredientsError,
+    TooManyTagsError,
 )
 from app.modules.catalog.domain.units import UNIT_DIMENSION
 
@@ -19,6 +20,7 @@ INGREDIENT_NOTE_MAX_LENGTH = 200
 ACTIVE_TIME_MAX_MINUTES = 1440
 AMOUNT_MAX = Decimal(10_000)
 AMOUNT_DECIMALS = 3
+RECIPE_TAGS_MAX = 10
 
 
 def normalize_recipe_title(raw: str) -> str:
@@ -71,3 +73,8 @@ def normalize_note(raw: str | None, index: int) -> str | None:
     if problem is not None:
         raise InvalidNoteError(problem, index)
     return note
+
+
+def check_tags_count(count: int) -> None:
+    if count > RECIPE_TAGS_MAX:
+        raise TooManyTagsError()

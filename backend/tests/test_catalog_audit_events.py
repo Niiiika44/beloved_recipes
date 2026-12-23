@@ -85,3 +85,25 @@ def test_recipe_deletion_event_names_who_where_and_which_recipe() -> None:
             "log_level": "info",
         }
     ]
+
+
+def test_tag_events_name_who_where_and_which_tag() -> None:
+    workspace_id, user_id, tag_id = uuid.uuid7(), uuid.uuid7(), uuid.uuid7()
+    audit: AuditEvents = StructlogAuditEvents()
+
+    with structlog.testing.capture_logs() as records:
+        audit.tag_created(workspace_id, user_id, tag_id)
+        audit.tag_renamed(workspace_id, user_id, tag_id)
+        audit.tag_deleted(workspace_id, user_id, tag_id)
+
+    common = {
+        "workspace_id": str(workspace_id),
+        "user_id": str(user_id),
+        "tag_id": str(tag_id),
+        "log_level": "info",
+    }
+    assert records == [
+        {"event": "audit.tag_created", **common},
+        {"event": "audit.tag_renamed", **common},
+        {"event": "audit.tag_deleted", **common},
+    ]

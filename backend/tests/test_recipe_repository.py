@@ -11,9 +11,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.core.text import search_key
 from app.modules.catalog.domain.enums import Unit
-from app.modules.catalog.infrastructure.models import Ingredient, Recipe, RecipeIngredient
+from app.modules.catalog.infrastructure.models import (
+    Ingredient,
+    Recipe,
+    RecipeIngredient,
+    RecipeTag,
+    Tag,
+)
 from app.modules.catalog.infrastructure.repositories.ingredients import SqlIngredientRepository
 from app.modules.catalog.infrastructure.repositories.recipes import SqlRecipeRepository
+from app.modules.catalog.infrastructure.repositories.tags import SqlTagRepository
 from app.modules.catalog.service.dto import RecipeInputDTO, RecipeLineInputDTO
 from app.modules.identity.infrastructure.models import User, Workspace
 
@@ -180,7 +187,7 @@ async def test_count_sees_only_its_workspace(session: AsyncSession) -> None:
     assert await repository.count(await _workspace(session)) == 0
 
 
-async def test_full_card_is_read_in_two_queries(session: AsyncSession) -> None:
+async def test_full_card_is_read_in_three_queries(session: AsyncSession) -> None:
     workspace_id = await _workspace(session)
     kimchi = await _local(session, workspace_id, "Кимчи")
     repository = SqlRecipeRepository(session)
@@ -193,7 +200,7 @@ async def test_full_card_is_read_in_two_queries(session: AsyncSession) -> None:
 
     assert found is not None
     assert len(found.ingredients) == 40
-    assert len(statements) == 2
+    assert len(statements) == 3
 
 
 async def test_usable_ingredients_are_shared_and_own_ones(session: AsyncSession) -> None:
@@ -314,3 +321,75 @@ async def test_recipe_is_deleted_only_from_its_workspace(session: AsyncSession) 
     assert not await recipes.delete(await _workspace(session), created.id)
     assert not await recipes.delete(workspace_id, uuid.uuid7())
     assert await recipes.get(workspace_id, created.id) == created
+
+
+async def _tag_ids(session: AsyncSession, workspace_id: uuid.UUID, count: int) -> list[uuid.UUID]:
+    tags = [
+        Tag(id=uuid.uuid7(), name=f"тег {i}", search_name=f"тег {i}", workspace_id=workspace_id)
+        for i in range(count)
+    ]
+    session.add_all(tags)
+    await session.flush()
+    return [tag.id for tag in tags]
+
+
+def _tagged(*tag_ids: uuid.UUID) -> RecipeInputDTO:
+    return RecipeInputDTO("Рамен", "Сварить", 15, (), tag_ids)
+
+
+async def test_recipe_is_read_back_with_its_tags_in_order_of_id(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    first, second, third = await _tag_ids(session, workspace_id, 3)
+    repository = SqlRecipeRepository(session)
+
+    created = await repository.create(
+        workspace_id, await _user(session), _tagged(third, first, second)
+    )
+
+    assert created.tag_ids == (first, second, third)
+    assert await repository.get(workspace_id, created.id) == created
+
+
+async def test_replace_swaps_the_tags_of_one_recipe_only(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    first, second, third = await _tag_ids(session, workspace_id, 3)
+    author = await _user(session)
+    repository = SqlRecipeRepository(session)
+    recipe = await repository.create(workspace_id, author, _tagged(first, second))
+    neighbour = await repository.create(workspace_id, author, _tagged(first))
+
+    swapped = await repository.replace(recipe.id, _tagged(second, third))
+    stripped = await repository.replace(neighbour.id, _tagged())
+
+    assert swapped.tag_ids == (second, third)
+    assert await repository.get(workspace_id, recipe.id) == swapped
+    assert stripped.tag_ids == ()
+
+
+async def test_deleted_tag_leaves_its_recipes_otherwise_untouched(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    first, second = await _tag_ids(session, workspace_id, 2)
+    repository = SqlRecipeRepository(session)
+    recipe = await repository.create(workspace_id, await _user(session), _tagged(first, second))
+    long_ago = datetime(2026, 1, 1, tzinfo=UTC)
+    await session.execute(update(Recipe).where(Recipe.id == recipe.id).values(updated_at=long_ago))
+
+    assert await SqlTagRepository(session).delete(workspace_id, first)
+
+    found = await repository.get(workspace_id, recipe.id)
+    assert found is not None
+    assert (found.title, found.tag_ids) == ("Рамен", (second,))
+    stamped = await session.scalar(select(Recipe.updated_at).where(Recipe.id == recipe.id))
+    assert stamped == long_ago
+
+
+async def test_deleted_recipe_drops_its_links_but_not_the_tags(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    [tag_id] = await _tag_ids(session, workspace_id, 1)
+    repository = SqlRecipeRepository(session)
+    recipe = await repository.create(workspace_id, await _user(session), _tagged(tag_id))
+
+    assert await repository.delete(workspace_id, recipe.id)
+
+    assert await session.scalar(select(func.count()).select_from(RecipeTag)) == 0
+    assert await SqlTagRepository(session).get(workspace_id, tag_id) is not None

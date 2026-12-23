@@ -87,6 +87,7 @@ async def test_created_recipe_opens_as_it_was_answered(cook: Cook) -> None:
                 "note": None,
             },
         ],
+        "tag_ids": [],
     }
     assert opened.headers["cache-control"] == "no-store"
 
@@ -436,3 +437,93 @@ def test_recipe_deletion_is_described_in_openapi(app: FastAPI) -> None:
 
     assert delete["summary"] == "Delete a recipe of a workspace"
     assert "deleted before" in delete["responses"]["404"]["description"]
+
+
+async def _new_tag(cook: Cook, name: str) -> str:
+    path = _path(cook).removesuffix("/recipes") + "/tags"
+    created = await cook.send("POST", path, {"name": name})
+    assert created.status_code == 201
+    return str(created.json()["id"])
+
+
+async def test_recipe_is_created_and_edited_with_tags(cook: Cook) -> None:
+    quick, breakfast, lunch = [await _new_tag(cook, name) for name in ("Быстро", "Завтрак", "Обед")]
+    created = await cook.send(
+        "POST", _path(cook), {"title": "Рамен", "tag_ids": [breakfast, quick, breakfast]}
+    )
+    path = f"{_path(cook)}/{created.json()['id']}"
+
+    edited = await cook.send(
+        "PATCH", path, {"tag_ids": {"old": [quick, breakfast], "new": [breakfast, lunch]}}
+    )
+    retitled = await cook.send("PATCH", path, {"title": {"old": "Рамен", "new": "Мисо"}})
+
+    assert created.status_code == 201
+    assert created.json()["tag_ids"] == [quick, breakfast]
+    assert edited.status_code == 200
+    assert edited.json()["tag_ids"] == [breakfast, lunch]
+    assert retitled.json() == {**edited.json(), "title": "Мисо"}
+    assert (await cook.send("GET", path)).json() == retitled.json()
+
+
+async def test_unknown_and_foreign_tags_point_at_their_place(client: httpx.AsyncClient) -> None:
+    cook, stranger = await new_cook(client, "cook"), await new_cook(client, "stranger")
+    own, foreign = await _new_tag(cook, "Быстро"), await _new_tag(stranger, "Быстро")
+    ramen = await _ramen(cook)
+    path = f"{_path(cook)}/{ramen['id']}"
+
+    for unknown in (foreign, str(uuid.uuid7())):
+        created = await cook.send(
+            "POST", _path(cook), {"title": "Борщ", "tag_ids": [own, own, unknown]}
+        )
+        edited = await cook.send("PATCH", path, {"tag_ids": {"old": [], "new": [own, unknown]}})
+        for response, place in ((created, 2), (edited, 1)):
+            assert response.status_code == 422
+            assert response.json()["type"] == "/problems/unknown-tag"
+            assert response.json()["errors"][0]["loc"] == ["body", "tag_ids", place]
+
+    assert await _recipes() == 1
+    assert (await cook.send("GET", path)).json() == ramen
+
+
+async def test_eleventh_tag_is_refused(cook: Cook) -> None:
+    tag_ids = [await _new_tag(cook, f"тег {number}") for number in range(11)]
+    full = await cook.send("POST", _path(cook), {"title": "Рамен", "tag_ids": tag_ids[:10]})
+
+    created = await cook.send("POST", _path(cook), {"title": "Борщ", "tag_ids": tag_ids})
+    edited = await cook.send(
+        "PATCH",
+        f"{_path(cook)}/{full.json()['id']}",
+        {"tag_ids": {"old": [], "new": [tag_ids[10]]}},
+    )
+
+    for response in (created, edited):
+        assert response.status_code == 422
+        assert response.json()["type"] == "/problems/too-many-tags"
+        assert response.json()["errors"][0]["loc"] == ["body", "tag_ids"]
+
+
+async def test_deleted_tag_leaves_the_card_and_an_open_form_can_still_be_saved(
+    cook: Cook,
+) -> None:
+    quick, lunch = await _new_tag(cook, "Быстро"), await _new_tag(cook, "Обед")
+    created = await cook.send("POST", _path(cook), {"title": "Рамен", "tag_ids": [quick]})
+    path = f"{_path(cook)}/{created.json()['id']}"
+
+    await cook.send("DELETE", _path(cook).removesuffix("/recipes") + f"/tags/{quick}")
+    opened = await cook.send("GET", path)
+    saved = await cook.send("PATCH", path, {"tag_ids": {"old": [quick], "new": [quick, lunch]}})
+
+    assert opened.json()["tag_ids"] == []
+    assert saved.status_code == 200
+    assert saved.json()["tag_ids"] == [lunch]
+
+
+def test_tag_problems_are_described_in_openapi(app: FastAPI) -> None:
+    paths = app.openapi()["paths"]
+    create = paths["/api/v1/workspaces/{workspace_id}/recipes"]["post"]
+    edit = paths["/api/v1/workspaces/{workspace_id}/recipes/{recipe_id}"]["patch"]
+
+    for operation in (create, edit):
+        assert "unknown-tag" in operation["responses"]["422"]["description"]
+        assert "too-many-tags" in operation["responses"]["422"]["description"]

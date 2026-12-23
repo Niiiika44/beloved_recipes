@@ -464,6 +464,9 @@ MUTATIONS = {
     ("post", "/api/v1/workspaces/{workspace_id}/recipes"),
     ("patch", "/api/v1/workspaces/{workspace_id}/recipes/{recipe_id}"),
     ("delete", "/api/v1/workspaces/{workspace_id}/recipes/{recipe_id}"),
+    ("post", "/api/v1/workspaces/{workspace_id}/tags"),
+    ("patch", "/api/v1/workspaces/{workspace_id}/tags/{tag_id}"),
+    ("delete", "/api/v1/workspaces/{workspace_id}/tags/{tag_id}"),
 }
 
 

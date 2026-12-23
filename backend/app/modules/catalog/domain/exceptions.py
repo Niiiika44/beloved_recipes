@@ -141,3 +141,44 @@ class RecipeNotFoundError(NotFoundError):
 
     def __init__(self) -> None:
         super().__init__("Recipe is not found")
+
+
+class TooManyTagsError(FieldError):
+    code = "too_many_tags"
+    field = "tag_ids"
+
+    def __init__(self) -> None:
+        super().__init__("Recipe has too many tags", "too_many")
+
+
+class InvalidTagNameError(FieldError):
+    code = "tag_name_invalid"
+    field = "name"
+
+    messages: ClassVar[Mapping[LineProblem, str]] = {
+        "empty": "Tag name is empty",
+        "too_long": "Tag name is too long",
+        "bad_characters": "Tag name contains control characters",
+    }
+
+    def __init__(self, reason: LineProblem):
+        super().__init__(self.messages[reason], reason, (self.field,))
+
+
+class UnknownTagError(FieldError):
+    code = "unknown_tag"
+    field = "tag_id"
+
+    def __init__(self, index: int):
+        super().__init__("Tag is not found", "not_found", ("tag_ids", index))
+
+
+class TagExistsError(AlreadyExistsError):
+    code = "tag_exists"
+
+
+class TagNotFoundError(NotFoundError):
+    code = "tag_not_found"
+
+    def __init__(self) -> None:
+        super().__init__("Tag is not found")

@@ -8,6 +8,7 @@ from sqlalchemy import (
     Numeric,
     SmallInteger,
     String,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -115,3 +116,38 @@ class RecipeIngredient(Base):
         Enum(Unit, name="unit", values_callable=lambda e: [m.value for m in e]),
     )
     note: Mapped[str | None]
+
+
+class Tag(IdMixin, TimestampMixin, Base):
+    """Model of recipe's tag"""
+
+    __tablename__ = "tags"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+    )
+    name: Mapped[str]
+    search_name: Mapped[str] = mapped_column(String(collation="C"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "search_name", name="tags_workspace_id_search_name_key"),
+    )
+
+
+class RecipeTag(Base):
+    """Join table model for recipes and tags models"""
+
+    __tablename__ = "recipe_tags"
+
+    recipe_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("recipes.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    tag_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tags.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    )

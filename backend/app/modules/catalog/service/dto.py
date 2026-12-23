@@ -65,6 +65,7 @@ class RecipeInputDTO:
     instructions: str
     active_time_minutes: int | None
     ingredients: tuple[RecipeLineInputDTO, ...]
+    tag_ids: tuple[UUID, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +80,7 @@ class RecipeChangesDTO:
     instructions: FieldChangeDTO[str] | None = None
     active_time_minutes: FieldChangeDTO[int | None] | None = None
     ingredients: FieldChangeDTO[tuple[RecipeLineInputDTO, ...]] | None = None
+    tag_ids: FieldChangeDTO[tuple[UUID, ...]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,3 +98,16 @@ class RecipeDTO:
     instructions: str
     active_time_minutes: int | None
     ingredients: tuple[RecipeLineDTO, ...]
+    tag_ids: tuple[UUID, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TagDTO:
+    id: UUID
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class TagUsageDTO:
+    tag: TagDTO
+    recipe_count: int

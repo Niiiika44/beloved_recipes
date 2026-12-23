@@ -60,6 +60,7 @@ def _input(body: CreateRecipeRequest) -> RecipeInputDTO:
         instructions=body.instructions,
         active_time_minutes=body.active_time_minutes,
         ingredients=_lines(body.ingredients),
+        tag_ids=tuple(body.tag_ids),
     )
 
 
@@ -68,7 +69,7 @@ def _change[T](change: FieldChange[T] | None) -> FieldChangeDTO[T] | None:
 
 
 def _changes(body: UpdateRecipeRequest) -> RecipeChangesDTO:
-    lines = body.ingredients
+    lines, tags = body.ingredients, body.tag_ids
     return RecipeChangesDTO(
         title=_change(body.title),
         instructions=_change(body.instructions),
@@ -76,6 +77,7 @@ def _changes(body: UpdateRecipeRequest) -> RecipeChangesDTO:
         ingredients=None
         if lines is None
         else FieldChangeDTO(old=_lines(lines.old), new=_lines(lines.new)),
+        tag_ids=None if tags is None else FieldChangeDTO(old=tuple(tags.old), new=tuple(tags.new)),
     )
 
 
@@ -90,7 +92,9 @@ def _changes(body: UpdateRecipeRequest) -> RecipeChangesDTO:
             409: {"description": "The workspace has too many recipes (quota-exceeded)"},
             422: {
                 "description": "Invalid workspace id or request body, a field breaks a recipe rule,"
-                " or an ingredient is not available in this workspace (unknown-ingredient);"
+                " there are too many tags (too-many-tags),"
+                " or an ingredient or a tag is not available in this workspace"
+                " (unknown-ingredient, unknown-tag);"
                 " errors[].loc names the field and the line"
             },
         }
@@ -141,7 +145,9 @@ async def get_one_recipe(
             },
             422: {
                 "description": "Invalid ids or request body, a new value breaks a recipe rule,"
-                " or an ingredient is not available in this workspace (unknown-ingredient)"
+                " there are too many tags (too-many-tags),"
+                " or an ingredient or a tag is not available in this workspace"
+                " (unknown-ingredient, unknown-tag)"
             },
         }
     ),

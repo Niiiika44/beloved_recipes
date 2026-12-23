@@ -15,11 +15,14 @@ from app.modules.catalog.domain.enums import Unit
 from app.modules.catalog.domain.exceptions import (
     IngredientInUseError,
     RecipeNotFoundError,
+    TagExistsError,
     UnknownIngredientError,
+    UnknownTagError,
 )
-from app.modules.catalog.infrastructure.models import Ingredient, Recipe
+from app.modules.catalog.infrastructure.models import Ingredient, Recipe, Tag
 from app.modules.catalog.infrastructure.repositories.ingredients import SqlIngredientRepository
 from app.modules.catalog.infrastructure.repositories.recipes import SqlRecipeRepository
+from app.modules.catalog.infrastructure.repositories.tags import SqlTagRepository
 from app.modules.catalog.infrastructure.uow import SqlAlchemyCatalogUnitOfWork
 from app.modules.catalog.service.dto import (
     FieldChangeDTO,
@@ -27,6 +30,7 @@ from app.modules.catalog.service.dto import (
     RecipeDTO,
     RecipeInputDTO,
     RecipeLineInputDTO,
+    TagDTO,
 )
 from app.modules.catalog.service.ingredients import delete_local_ingredient
 from app.modules.catalog.service.recipes import (
@@ -35,6 +39,7 @@ from app.modules.catalog.service.recipes import (
     get_recipe,
     update_recipe,
 )
+from app.modules.catalog.service.tags import create_tag, delete_tag, rename_tag
 from app.modules.identity.domain.enums import WorkspaceRole
 from app.modules.identity.infrastructure.models import Membership, User, Workspace
 from app.modules.identity.service.dto import WorkspaceAccessDTO
@@ -81,6 +86,24 @@ class GatedIngredients(SqlIngredientRepository):
         await super().delete_local(ingredient_id)
 
 
+class GatedTags(SqlTagRepository):
+    def __init__(self, session: AsyncSession, gate: Gate) -> None:
+        super().__init__(session)
+        self._gate = gate
+
+    async def create(self, *args: Any) -> TagDTO:
+        await self._gate.meet()
+        return await super().create(*args)
+
+    async def rename(self, *args: Any) -> TagDTO:
+        await self._gate.meet()
+        return await super().rename(*args)
+
+    async def delete(self, *args: Any) -> bool:
+        await self._gate.meet()
+        return await super().delete(*args)
+
+
 class GatedUnitOfWork(SqlAlchemyCatalogUnitOfWork):
     def __init__(self, session_factory: Factory, gate: Gate) -> None:
         super().__init__(session_factory)
@@ -90,6 +113,7 @@ class GatedUnitOfWork(SqlAlchemyCatalogUnitOfWork):
         super()._bind(session)
         self.recipes = GatedRecipes(session, self._gate)
         self.ingredients = GatedIngredients(session, self._gate)
+        self.tags = GatedTags(session, self._gate)
 
 
 @pytest.fixture
@@ -166,7 +190,7 @@ def _recipe(*ingredients: uuid.UUID) -> RecipeInputDTO:
     return RecipeInputDTO("Рамен", "", None, lines)
 
 
-async def _count(factory: Factory, model: type[Recipe] | type[Ingredient]) -> int:
+async def _count(factory: Factory, model: type[Recipe] | type[Ingredient] | type[Tag]) -> int:
     async with factory() as session:
         total = await session.scalar(select(func.count()).select_from(model))
     return total or 0
@@ -277,3 +301,106 @@ async def test_edit_waiting_behind_a_deletion_finds_no_recipe(
     assert deleted is None
     assert isinstance(refused, RecipeNotFoundError)
     assert await _count(factory, Recipe) == 0
+
+
+async def _tag(factory: Factory, access: WorkspaceAccessDTO, name: str) -> TagDTO:
+    return await create_tag(access, name, SqlAlchemyCatalogUnitOfWork(factory), FakeCatalogAudit())
+
+
+def _adds(tag_id: uuid.UUID) -> RecipeChangesDTO:
+    return RecipeChangesDTO(tag_ids=FieldChangeDTO((), (tag_id,)))
+
+
+async def test_simultaneous_creations_of_one_tag_make_one(
+    factory: Factory, access: WorkspaceAccessDTO
+) -> None:
+    created, refused = await _second_waits_for_the_first(
+        factory,
+        lambda uow: create_tag(access, "Завтрак", uow, FakeCatalogAudit()),
+        lambda uow: create_tag(access, "ЗАВТРАК", uow, FakeCatalogAudit()),
+    )
+
+    assert isinstance(created, TagDTO)
+    assert isinstance(refused, TagExistsError)
+    assert refused.existing_id == created.id
+    assert await _count(factory, Tag) == 1
+
+
+async def test_simultaneous_tags_do_not_exceed_the_quota(
+    factory: Factory, access: WorkspaceAccessDTO
+) -> None:
+    created, refused = await _second_waits_for_the_first(
+        factory,
+        lambda uow: create_tag(access, "Завтрак", uow, FakeCatalogAudit(), quota=1),
+        lambda uow: create_tag(access, "Обед", uow, FakeCatalogAudit(), quota=1),
+    )
+
+    assert isinstance(created, TagDTO)
+    assert isinstance(refused, QuotaExceededError)
+    assert await _count(factory, Tag) == 1
+
+
+async def test_simultaneous_renames_to_one_name_are_a_conflict_and_not_a_crash(
+    factory: Factory, access: WorkspaceAccessDTO
+) -> None:
+    breakfast, lunch = await _tag(factory, access, "Завтрак"), await _tag(factory, access, "Обед")
+
+    renamed, refused = await _second_waits_for_the_first(
+        factory,
+        lambda uow: rename_tag(access, breakfast.id, "Ланч", uow, FakeCatalogAudit()),
+        lambda uow: rename_tag(access, lunch.id, "ланч", uow, FakeCatalogAudit()),
+    )
+
+    assert renamed == TagDTO(id=breakfast.id, name="Ланч")
+    assert isinstance(refused, TagExistsError)
+    assert refused.existing_id == breakfast.id
+
+
+async def test_simultaneous_edits_adding_different_tags_keep_both(
+    factory: Factory, access: WorkspaceAccessDTO
+) -> None:
+    ramen = await _ramen(factory, access)
+    quick, lunch = await _tag(factory, access, "Быстро"), await _tag(factory, access, "Обед")
+
+    first, second = await _second_waits_for_the_first(
+        factory,
+        _edit(access, ramen.id, _adds(quick.id)),
+        _edit(access, ramen.id, _adds(lunch.id)),
+    )
+
+    assert isinstance(first, RecipeDTO)
+    assert isinstance(second, RecipeDTO)
+    assert set(second.tag_ids) == {quick.id, lunch.id}
+
+
+async def test_tag_deleted_behind_an_edit_leaves_the_recipe_without_it(
+    factory: Factory, access: WorkspaceAccessDTO
+) -> None:
+    ramen, quick = await _ramen(factory, access), await _tag(factory, access, "Быстро")
+
+    edited, deleted = await _second_waits_for_the_first(
+        factory,
+        _edit(access, ramen.id, _adds(quick.id)),
+        lambda uow: delete_tag(access, quick.id, uow, FakeCatalogAudit()),
+    )
+
+    assert isinstance(edited, RecipeDTO)
+    assert deleted is None
+    stored = await get_recipe(access, ramen.id, SqlAlchemyCatalogUnitOfWork(factory))
+    assert stored.tag_ids == ()
+
+
+async def test_edit_adding_a_tag_being_deleted_finds_it_unknown(
+    factory: Factory, access: WorkspaceAccessDTO
+) -> None:
+    ramen, quick = await _ramen(factory, access), await _tag(factory, access, "Быстро")
+
+    deleted, refused = await _second_waits_for_the_first(
+        factory,
+        lambda uow: delete_tag(access, quick.id, uow, FakeCatalogAudit()),
+        _edit(access, ramen.id, _adds(quick.id)),
+    )
+
+    assert deleted is None
+    assert isinstance(refused, UnknownTagError)
+    assert refused.loc == ("tag_ids", 0)

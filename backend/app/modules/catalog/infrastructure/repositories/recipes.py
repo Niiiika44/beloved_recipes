@@ -4,7 +4,12 @@ from uuid import UUID
 from sqlalchemy import Row, delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.catalog.infrastructure.models import Ingredient, Recipe, RecipeIngredient
+from app.modules.catalog.infrastructure.models import (
+    Ingredient,
+    Recipe,
+    RecipeIngredient,
+    RecipeTag,
+)
 from app.modules.catalog.service.dto import (
     IngredientDTO,
     RecipeDTO,
@@ -49,6 +54,15 @@ class SqlRecipeRepository:
         )
         return tuple(self._line(row) for row in rows)
 
+    async def _tag_ids(self, recipe_id: UUID) -> tuple[UUID, ...]:
+        query = (
+            select(RecipeTag.tag_id)
+            .where(RecipeTag.recipe_id == recipe_id)
+            .order_by(RecipeTag.tag_id)
+        )
+        result = await self._session.execute(query)
+        return tuple(result.scalars())
+
     async def count(self, workspace_id: UUID) -> int:
         query = select(func.count()).select_from(Recipe).where(Recipe.workspace_id == workspace_id)
         return await self._session.scalar(query) or 0
@@ -70,6 +84,7 @@ class SqlRecipeRepository:
         result = await self._session.execute(query)
         recipe_id = result.scalar_one()
         await self._write_lines(recipe_id, recipe)
+        await self._write_tags(recipe_id, recipe.tag_ids)
 
         return RecipeDTO(
             id=recipe_id,
@@ -77,6 +92,7 @@ class SqlRecipeRepository:
             instructions=recipe.instructions,
             active_time_minutes=recipe.active_time_minutes,
             ingredients=await self._lines(recipe_id),
+            tag_ids=await self._tag_ids(recipe_id),
         )
 
     async def replace(self, recipe_id: UUID, recipe: RecipeInputDTO) -> RecipeDTO:
@@ -93,13 +109,16 @@ class SqlRecipeRepository:
         await self._session.execute(
             delete(RecipeIngredient).where(RecipeIngredient.recipe_id == recipe_id)
         )
+        await self._session.execute(delete(RecipeTag).where(RecipeTag.recipe_id == recipe_id))
         await self._write_lines(recipe_id, recipe)
+        await self._write_tags(recipe_id, recipe.tag_ids)
         return RecipeDTO(
             id=recipe_id,
             title=recipe.title,
             instructions=recipe.instructions,
             active_time_minutes=recipe.active_time_minutes,
             ingredients=await self._lines(recipe_id),
+            tag_ids=await self._tag_ids(recipe_id),
         )
 
     async def delete(self, workspace_id: UUID, recipe_id: UUID) -> bool:
@@ -127,6 +146,12 @@ class SqlRecipeRepository:
         ]
         await self._session.execute(insert(RecipeIngredient).values(lines))
 
+    async def _write_tags(self, recipe_id: UUID, tag_ids: tuple[UUID, ...]) -> None:
+        if not tag_ids:
+            return
+        links = [{"recipe_id": recipe_id, "tag_id": tag_id} for tag_id in tag_ids]
+        await self._session.execute(insert(RecipeTag).values(links))
+
     async def get(self, workspace_id: UUID, recipe_id: UUID) -> RecipeDTO | None:
         query = select(
             Recipe.id, Recipe.title, Recipe.instructions, Recipe.active_time_minutes
@@ -141,4 +166,5 @@ class SqlRecipeRepository:
             instructions=recipe.instructions,
             active_time_minutes=recipe.active_time_minutes,
             ingredients=await self._lines(recipe_id),
+            tag_ids=await self._tag_ids(recipe_id),
         )

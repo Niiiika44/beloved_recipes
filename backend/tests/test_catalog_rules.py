@@ -13,8 +13,11 @@ from app.modules.catalog.domain.exceptions import (
     InvalidInstructionsError,
     InvalidNoteError,
     InvalidRecipeTitleError,
+    InvalidTagNameError,
     TooManyIngredientsError,
+    TooManyTagsError,
     UnknownIngredientError,
+    UnknownTagError,
 )
 from app.modules.catalog.domain.ingredients import (
     INGREDIENT_NAME_MAX_LENGTH,
@@ -26,14 +29,17 @@ from app.modules.catalog.domain.recipes import (
     INGREDIENT_NOTE_MAX_LENGTH,
     RECIPE_INGREDIENTS_MAX,
     RECIPE_INSTRUCTIONS_MAX_LENGTH,
+    RECIPE_TAGS_MAX,
     RECIPE_TITLE_MAX_LENGTH,
     check_active_time,
     check_amount,
     check_ingredients_count,
+    check_tags_count,
     normalize_instructions,
     normalize_note,
     normalize_recipe_title,
 )
+from app.modules.catalog.domain.tags import TAG_NAME_MAX_LENGTH, normalize_tag_name
 from app.modules.catalog.domain.units import UNIT_DIMENSION
 
 
@@ -348,3 +354,41 @@ def test_bad_note_names_its_problem_and_line(raw: str, reason: str) -> None:
 
 def test_unknown_ingredient_names_its_line() -> None:
     assert UnknownIngredientError(5).loc == ("ingredients", 5, "ingredient_id")
+
+
+def test_tag_name_is_trimmed_and_may_be_fifty_characters_long() -> None:
+    assert normalize_tag_name("  Быстро \n") == "Быстро"
+    assert TAG_NAME_MAX_LENGTH == 50
+    assert normalize_tag_name("я" * 50) == "я" * 50
+
+
+@pytest.mark.parametrize(
+    ("raw", "reason"),
+    [(" \t", "empty"), ("я" * 51, "too_long"), ("Быс\u00adтро", "bad_characters")],
+    ids=["empty", "too_long", "invisible_character"],
+)
+def test_bad_tag_name_names_its_problem(raw: str, reason: str) -> None:
+    with pytest.raises(InvalidTagNameError) as caught:
+        normalize_tag_name(raw)
+
+    assert (caught.value.loc, caught.value.reason) == (("name",), reason)
+
+
+def test_every_tag_name_problem_has_its_own_message() -> None:
+    reasons = get_args(LineProblem)
+
+    assert len({InvalidTagNameError(reason).message for reason in reasons}) == len(reasons)
+
+
+def test_recipe_has_at_most_ten_tags() -> None:
+    assert RECIPE_TAGS_MAX == 10
+    check_tags_count(10)
+
+    with pytest.raises(TooManyTagsError) as caught:
+        check_tags_count(11)
+
+    assert (caught.value.loc, caught.value.reason) == (("tag_ids",), "too_many")
+
+
+def test_unknown_tag_names_its_place_in_the_list() -> None:
+    assert UnknownTagError(4).loc == ("tag_ids", 4)

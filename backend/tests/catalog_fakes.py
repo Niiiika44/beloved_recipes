@@ -14,10 +14,13 @@ from app.modules.catalog.service.dto import (
     RecipeDTO,
     RecipeInputDTO,
     RecipeLineDTO,
+    TagDTO,
+    TagUsageDTO,
 )
 from app.modules.catalog.service.ports.category_repository import CategoryRepository
 from app.modules.catalog.service.ports.ingredient_repository import IngredientRepository
 from app.modules.catalog.service.ports.recipe_repository import RecipeRepository
+from app.modules.catalog.service.ports.tag_repository import TagRepository
 from app.modules.catalog.service.ports.workspace_guard import WorkspaceGuard
 
 
@@ -170,6 +173,7 @@ class FakeRecipes:
             instructions=recipe.instructions,
             active_time_minutes=recipe.active_time_minutes,
             ingredients=lines,
+            tag_ids=tuple(sorted(recipe.tag_ids)),
         )
 
     async def create(self, workspace_id: UUID, user_id: UUID, recipe: RecipeInputDTO) -> RecipeDTO:
@@ -196,6 +200,68 @@ class FakeRecipes:
         return True
 
 
+@dataclass(frozen=True)
+class StoredTag:
+    dto: TagDTO
+    search_name: str
+    workspace_id: UUID
+    created_by: UUID | None = None
+
+
+class FakeTags:
+    def __init__(self) -> None:
+        self.stored: dict[UUID, StoredTag] = {}
+        self.listed: list[tuple[UUID, int]] = []
+        self.looked_up: list[set[UUID]] = []
+
+    def keep(self, name: str, workspace_id: UUID) -> TagDTO:
+        dto = TagDTO(id=uuid.uuid7(), name=name)
+        self.stored[dto.id] = StoredTag(dto, search_key(name), workspace_id)
+        return dto
+
+    async def count(self, workspace_id: UUID) -> int:
+        return sum(1 for tag in self.stored.values() if tag.workspace_id == workspace_id)
+
+    async def find_by_key(self, workspace_id: UUID, search_name: str) -> UUID | None:
+        for tag in self.stored.values():
+            if tag.workspace_id == workspace_id and tag.search_name == search_name:
+                return tag.dto.id
+        return None
+
+    async def create(
+        self, workspace_id: UUID, user_id: UUID, name: str, search_name: str
+    ) -> TagDTO:
+        if await self.find_by_key(workspace_id, search_name) is not None:
+            raise AssertionError(f"{search_name} is created twice")
+        dto = TagDTO(id=uuid.uuid7(), name=name)
+        self.stored[dto.id] = StoredTag(dto, search_name, workspace_id, user_id)
+        return dto
+
+    async def get(self, workspace_id: UUID, tag_id: UUID) -> TagDTO | None:
+        tag = self.stored.get(tag_id)
+        return tag.dto if tag is not None and tag.workspace_id == workspace_id else None
+
+    async def rename(self, tag_id: UUID, name: str, search_name: str) -> TagDTO:
+        dto = TagDTO(id=tag_id, name=name)
+        self.stored[tag_id] = replace(self.stored[tag_id], dto=dto, search_name=search_name)
+        return dto
+
+    async def delete(self, workspace_id: UUID, tag_id: UUID) -> bool:
+        if await self.get(workspace_id, tag_id) is None:
+            return False
+        del self.stored[tag_id]
+        return True
+
+    async def list_all(self, workspace_id: UUID, limit: int) -> list[TagUsageDTO]:
+        self.listed.append((workspace_id, limit))
+        own = [tag.dto for tag in self.stored.values() if tag.workspace_id == workspace_id]
+        return [TagUsageDTO(tag=dto, recipe_count=0) for dto in own][:limit]
+
+    async def find_existing(self, workspace_id: UUID, tag_ids: Collection[UUID]) -> set[UUID]:
+        self.looked_up.append(set(tag_ids))
+        return {i for i in tag_ids if await self.get(workspace_id, i) is not None}
+
+
 class FakeGuard:
     def __init__(self, workspace: bool = True, member: bool = True) -> None:
         self.workspace = workspace
@@ -218,9 +284,11 @@ class FakeCatalogUnitOfWork:
         categories: FakeCategories | None = None,
         guard: FakeGuard | None = None,
         recipes: FakeRecipes | None = None,
+        tags: FakeTags | None = None,
     ) -> None:
         self.ingredients: IngredientRepository = ingredients
         self.recipes: RecipeRepository = recipes or FakeRecipes(ingredients)
+        self.tags: TagRepository = tags or FakeTags()
         self.categories: CategoryRepository = categories or FakeCategories()
         self.guard: WorkspaceGuard = guard or FakeGuard()
         self.commits = 0
@@ -265,3 +333,12 @@ class FakeCatalogAudit:
 
     def recipe_deleted(self, workspace_id: UUID, user_id: UUID, recipe_id: UUID) -> None:
         self.events.append(("recipe_deleted", workspace_id, user_id, recipe_id))
+
+    def tag_created(self, workspace_id: UUID, user_id: UUID, tag_id: UUID) -> None:
+        self.events.append(("tag_created", workspace_id, user_id, tag_id))
+
+    def tag_renamed(self, workspace_id: UUID, user_id: UUID, tag_id: UUID) -> None:
+        self.events.append(("tag_renamed", workspace_id, user_id, tag_id))
+
+    def tag_deleted(self, workspace_id: UUID, user_id: UUID, tag_id: UUID) -> None:
+        self.events.append(("tag_deleted", workspace_id, user_id, tag_id))

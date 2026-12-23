@@ -1,5 +1,6 @@
 import inspect
 import uuid
+from collections.abc import Sequence
 from decimal import Decimal
 
 import pytest
@@ -9,6 +10,7 @@ from catalog_fakes import (
     FakeGuard,
     FakeIngredients,
     FakeRecipes,
+    FakeTags,
 )
 
 from app.core.exceptions import (
@@ -25,7 +27,9 @@ from app.modules.catalog.domain.exceptions import (
     InvalidRecipeTitleError,
     RecipeNotFoundError,
     TooManyIngredientsError,
+    TooManyTagsError,
     UnknownIngredientError,
+    UnknownTagError,
 )
 from app.modules.catalog.domain.quotas import RECIPES_PER_WORKSPACE
 from app.modules.catalog.service.dto import (
@@ -53,11 +57,19 @@ class Kitchen:
         self.ingredients = FakeIngredients()
         self.guard = FakeGuard(workspace, member)
         self.recipes = FakeRecipes(self.ingredients)
-        self.uow = FakeCatalogUnitOfWork(self.ingredients, guard=self.guard, recipes=self.recipes)
+        self.tags = FakeTags()
+        self.uow = FakeCatalogUnitOfWork(
+            self.ingredients, guard=self.guard, recipes=self.recipes, tags=self.tags
+        )
         self.audit = FakeCatalogAudit()
         self.salt = self.ingredients.keep("Соль")
         self.kimchi = self.ingredients.keep("Кимчи", self.access.workspace_id)
         self.foreign = self.ingredients.keep("Чужое", uuid.uuid7())
+
+    def tag_ids(self, count: int) -> list[uuid.UUID]:
+        return [
+            self.tags.keep(f"тег {number}", self.access.workspace_id).id for number in range(count)
+        ]
 
     async def create(self, recipe: RecipeInputDTO, quota: int = 500) -> RecipeDTO:
         return await create_recipe(self.access, recipe, self.uow, self.audit, quota)
@@ -517,3 +529,144 @@ async def test_delete_after_access_is_gone_keeps_the_recipe(workspace: bool, mem
         await delete_recipe(kitchen.access, ramen.id, kitchen.uow, kitchen.audit)
 
     assert kitchen.stored() == [ramen]
+
+
+def _tagged(*tag_ids: uuid.UUID) -> RecipeInputDTO:
+    return RecipeInputDTO("Рамен", "Варить", 15, (), tag_ids)
+
+
+def _tags(old: Sequence[uuid.UUID], new: Sequence[uuid.UUID]) -> RecipeChangesDTO:
+    return RecipeChangesDTO(tag_ids=_pair(tuple(old), tuple(new)))
+
+
+async def test_created_recipe_keeps_each_tag_once(kitchen: Kitchen) -> None:
+    first, second = kitchen.tag_ids(2)
+
+    created = await kitchen.create(_tagged(second, first, second))
+
+    assert created.tag_ids == (first, second)
+    assert kitchen.current(created.id).tag_ids == (first, second)
+
+
+async def test_unknown_tag_is_reported_at_its_place_in_the_sent_list(kitchen: Kitchen) -> None:
+    [own] = kitchen.tag_ids(1)
+    foreign = kitchen.tags.keep("Чужой", uuid.uuid7()).id
+
+    for unknown in (foreign, uuid.uuid7()):
+        with pytest.raises(UnknownTagError) as caught:
+            await kitchen.create(_tagged(own, own, unknown, uuid.uuid7()))
+        assert caught.value.loc == ("tag_ids", 2)
+
+    assert kitchen.untouched()
+
+
+async def test_ten_different_tags_fit_however_many_are_sent(kitchen: Kitchen) -> None:
+    tag_ids = kitchen.tag_ids(11)
+
+    created = await kitchen.create(_tagged(*tag_ids[:10], tag_ids[0]))
+    kitchen.guard.calls.clear()
+    with pytest.raises(TooManyTagsError):
+        await kitchen.create(_tagged(*tag_ids))
+
+    assert len(created.tag_ids) == 10
+    assert kitchen.guard.calls == []
+
+
+async def test_edits_of_other_fields_keep_the_tags(kitchen: Kitchen) -> None:
+    tag_ids = tuple(kitchen.tag_ids(2))
+    recipe = await kitchen.create(_tagged(*tag_ids))
+
+    renamed = await kitchen.update(recipe.id, RecipeChangesDTO(title=_pair("Рамен", "Мисо")))
+    refilled = await kitchen.update(
+        recipe.id, RecipeChangesDTO(ingredients=_pair((), (_line(kitchen.salt.id),)))
+    )
+
+    assert renamed.tag_ids == refilled.tag_ids == tag_ids
+    assert kitchen.current(recipe.id).tag_ids == tag_ids
+
+
+async def test_edit_adds_and_removes_tags_and_is_audited(kitchen: Kitchen) -> None:
+    kept, dropped, added = kitchen.tag_ids(3)
+    recipe = await kitchen.create(_tagged(kept, dropped))
+
+    updated = await kitchen.update(recipe.id, _tags([kept, dropped], [added, kept]))
+
+    assert updated.tag_ids == (kept, added)
+    assert (updated.title, updated.active_time_minutes) == ("Рамен", 15)
+    assert kitchen.audit.events[-1][4:] == ("tag_ids",)
+
+
+async def test_tags_added_by_two_people_from_one_reading_both_stay(kitchen: Kitchen) -> None:
+    first, second, third, fourth = kitchen.tag_ids(4)
+    recipe = await kitchen.create(_tagged(first, second))
+
+    await kitchen.update(recipe.id, _tags([first, second], [first, second, third]))
+    updated = await kitchen.update(recipe.id, _tags([first, second], [second, fourth]))
+
+    assert updated.tag_ids == (second, third, fourth)
+
+
+async def test_form_with_a_tag_deleted_meanwhile_is_saved_without_it(kitchen: Kitchen) -> None:
+    first, second = kitchen.tag_ids(2)
+    recipe = await kitchen.create(_tagged())
+    gone = uuid.uuid7()
+
+    updated = await kitchen.update(recipe.id, _tags([gone], [gone, first, second]))
+
+    assert updated.tag_ids == (first, second)
+
+
+async def test_only_added_tags_are_looked_up_and_reported_by_their_place(
+    kitchen: Kitchen,
+) -> None:
+    first, second = kitchen.tag_ids(2)
+    recipe = await kitchen.create(_tagged(first))
+    before = kitchen.current(recipe.id)
+    unknown = uuid.uuid7()
+
+    with pytest.raises(UnknownTagError) as caught:
+        await kitchen.update(recipe.id, _tags([first], [first, second, second, unknown]))
+
+    assert caught.value.loc == ("tag_ids", 3)
+    assert kitchen.tags.looked_up[-1] == {second, unknown}
+    assert kitchen.current(recipe.id) == before
+
+
+async def test_limit_of_tags_applies_to_the_merged_set(kitchen: Kitchen) -> None:
+    tag_ids = kitchen.tag_ids(12)
+    recipe = await kitchen.create(_tagged(*tag_ids[:9]))
+
+    full = await kitchen.update(recipe.id, _tags([], [tag_ids[9]]))
+    with pytest.raises(TooManyTagsError):
+        await kitchen.update(recipe.id, _tags([], [tag_ids[10]]))
+    swapped = await kitchen.update(recipe.id, _tags([tag_ids[0]], [tag_ids[11]]))
+
+    assert len(full.tag_ids) == 10
+    assert set(swapped.tag_ids) == {*tag_ids[1:10], tag_ids[11]}
+
+
+async def test_same_tags_in_another_order_are_not_an_edit(kitchen: Kitchen) -> None:
+    first, second = kitchen.tag_ids(2)
+    recipe = await kitchen.create(_tagged(first, second))
+    kitchen.uow.commits = 0
+    kitchen.audit.events.clear()
+
+    reordered = await kitchen.update(recipe.id, _tags([first, second], [second, first]))
+    already_there = await kitchen.update(recipe.id, _tags([first], [first, second]))
+
+    assert reordered == already_there == recipe
+    assert kitchen.recipes.replaced == []
+    assert kitchen.uow.commits == 0
+    assert kitchen.audit.events == []
+
+
+async def test_conflict_is_reported_before_too_many_tags(kitchen: Kitchen) -> None:
+    recipe = await kitchen.create(_tagged())
+    changes = RecipeChangesDTO(
+        title=_pair("Борщ", "Щи"), tag_ids=_pair((), tuple(kitchen.tag_ids(11)))
+    )
+
+    with pytest.raises(EditConflictError) as caught:
+        await kitchen.update(recipe.id, changes)
+
+    assert caught.value.fields == ("title",)

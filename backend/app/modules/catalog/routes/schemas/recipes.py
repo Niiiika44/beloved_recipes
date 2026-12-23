@@ -31,6 +31,9 @@ class CreateRecipeRequest(BaseModel):
     ingredients: list[RecipeLineRequest] = Field(
         default_factory=list, description="Up to 40 lines in the order to show them"
     )
+    tag_ids: list[UUID] = Field(
+        default_factory=list, description="Up to 10 tags of this workspace; repeats are ignored"
+    )
 
 
 class FieldChange[T](BaseModel):
@@ -53,6 +56,11 @@ class UpdateRecipeRequest(BaseModel):
     ingredients: FieldChange[list[RecipeLineRequest]] | None = Field(
         None, description="Omit to keep the lines; new replaces all of them"
     )
+    tag_ids: FieldChange[list[UUID]] | None = Field(
+        None,
+        description="Omit to keep the tags; only the difference between old and new is applied,"
+        " so tags never cause a conflict",
+    )
 
 
 class RecipeLineResponse(BaseModel):
@@ -72,3 +80,4 @@ class RecipeResponse(BaseModel):
         ..., description="Active cooking time in minutes; null if unknown"
     )
     ingredients: list[RecipeLineResponse] = Field(..., description="Lines in their order")
+    tag_ids: list[UUID] = Field(..., description="Tags of the recipe; names are in the tag list")
