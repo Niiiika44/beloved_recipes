@@ -50,7 +50,9 @@ async def _tag(session: AsyncSession, workspace_id: uuid.UUID, name: str) -> Tag
 
 async def _recipe(session: AsyncSession, workspace_id: uuid.UUID, *tags: TagDTO) -> uuid.UUID:
     recipe = RecipeInputDTO("Рамен", "", None, (), tuple(tag.id for tag in tags))
-    created = await SqlRecipeRepository(session).create(workspace_id, await _user(session), recipe)
+    created = await SqlRecipeRepository(session).create(
+        workspace_id, await _user(session), recipe, " рецепт"
+    )
     return created.id
 
 

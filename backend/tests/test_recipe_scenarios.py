@@ -670,3 +670,15 @@ async def test_conflict_is_reported_before_too_many_tags(kitchen: Kitchen) -> No
         await kitchen.update(recipe.id, changes)
 
     assert caught.value.fields == ("title",)
+
+
+async def test_search_title_follows_the_title(kitchen: Kitchen) -> None:
+    recipe = await kitchen.create(_recipe(title=" Салат «Оливье» "))
+    created_key = kitchen.recipes.search_titles[recipe.id]
+
+    await kitchen.update(recipe.id, RecipeChangesDTO(title=_pair("Салат «Оливье»", "Ёжики")))
+    renamed_key = kitchen.recipes.search_titles[recipe.id]
+    await kitchen.update(recipe.id, RecipeChangesDTO(active_time_minutes=_pair(15, 20)))
+
+    assert (created_key, renamed_key) == (" салат оливье", " ежики")
+    assert kitchen.recipes.search_titles[recipe.id] == " ежики"

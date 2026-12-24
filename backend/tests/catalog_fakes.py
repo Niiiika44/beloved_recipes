@@ -13,6 +13,7 @@ from app.modules.catalog.service.dto import (
     IngredientMatchDTO,
     RecipeCursorDTO,
     RecipeDTO,
+    RecipeFiltersDTO,
     RecipeInputDTO,
     RecipeLineDTO,
     RecipeSummaryDTO,
@@ -155,13 +156,20 @@ class FakeRecipes:
         self.ingredients = ingredients
         self.stored: dict[UUID, tuple[UUID, RecipeDTO]] = {}
         self.replaced: list[UUID] = []
+        self.search_titles: dict[UUID, str] = {}
         self.summaries: list[RecipeSummaryDTO] = []
-        self.asked: list[tuple[UUID, RecipeSort, RecipeCursorDTO | None, int]] = []
+        self.asked: list[tuple[object, ...]] = []
 
     async def list_page(
-        self, workspace_id: UUID, sort: RecipeSort, after: RecipeCursorDTO | None, limit: int
+        self,
+        workspace_id: UUID,
+        sort: RecipeSort,
+        filters: RecipeFiltersDTO,
+        words: tuple[str, ...],
+        after: RecipeCursorDTO | None,
+        limit: int,
     ) -> list[RecipeSummaryDTO]:
-        self.asked.append((workspace_id, sort, after, limit))
+        self.asked.append((workspace_id, sort, filters, words, after, limit))
         return self.summaries[:limit]
 
     async def count(self, workspace_id: UUID) -> int:
@@ -186,13 +194,19 @@ class FakeRecipes:
             tag_ids=tuple(sorted(recipe.tag_ids)),
         )
 
-    async def create(self, workspace_id: UUID, user_id: UUID, recipe: RecipeInputDTO) -> RecipeDTO:
+    async def create(
+        self, workspace_id: UUID, user_id: UUID, recipe: RecipeInputDTO, search_title: str
+    ) -> RecipeDTO:
         created = self._build(uuid.uuid7(), recipe)
+        self.search_titles[created.id] = search_title
         self.stored[created.id] = (workspace_id, created)
         self.ingredients.used.update(line.ingredient_id for line in recipe.ingredients)
         return created
 
-    async def replace(self, recipe_id: UUID, recipe: RecipeInputDTO) -> RecipeDTO:
+    async def replace(
+        self, recipe_id: UUID, recipe: RecipeInputDTO, search_title: str
+    ) -> RecipeDTO:
+        self.search_titles[recipe_id] = search_title
         workspace_id, _ = self.stored[recipe_id]
         replaced = self._build(recipe_id, recipe)
         self.stored[recipe_id] = (workspace_id, replaced)

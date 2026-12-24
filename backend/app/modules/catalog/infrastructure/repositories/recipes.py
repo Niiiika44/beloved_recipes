@@ -5,12 +5,14 @@ from uuid import UUID
 
 from sqlalchemy import ColumnElement, Row, delete, func, insert, literal, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.modules.catalog.domain.enums import RecipeSort
 from app.modules.catalog.infrastructure.models import (
     RECIPE_TIME_KEY,
     RECIPE_TIME_UNKNOWN,
     Ingredient,
+    IngredientCategory,
     Recipe,
     RecipeIngredient,
     RecipeTag,
@@ -19,6 +21,7 @@ from app.modules.catalog.service.dto import (
     IngredientDTO,
     RecipeCursorDTO,
     RecipeDTO,
+    RecipeFiltersDTO,
     RecipeInputDTO,
     RecipeLineDTO,
     RecipeSummaryDTO,
@@ -29,6 +32,58 @@ SORT_KEYS: dict[RecipeSort, ColumnElement[Any]] = {
     RecipeSort.TITLE: Recipe.title.expression,
     RecipeSort.ACTIVE_TIME: RECIPE_TIME_KEY,
 }
+
+
+def _has_all_tags(tag_ids: tuple[UUID, ...]) -> ColumnElement[bool]:
+    found = (
+        select(func.count())
+        .select_from(RecipeTag)
+        .where(RecipeTag.recipe_id == Recipe.id, RecipeTag.tag_id.in_(tag_ids))
+        .correlate(Recipe)
+        .scalar_subquery()
+    )
+    return found == len(tag_ids)
+
+
+def _has_all_ingredients(ingredient_ids: tuple[UUID, ...]) -> ColumnElement[bool]:
+    found = (
+        select(func.count(RecipeIngredient.ingredient_id.distinct()))
+        .where(
+            RecipeIngredient.recipe_id == Recipe.id,
+            RecipeIngredient.ingredient_id.in_(ingredient_ids),
+        )
+        .correlate(Recipe)
+        .scalar_subquery()
+    )
+    return found == len(ingredient_ids)
+
+
+def _has_all_categories(category_ids: tuple[UUID, ...]) -> ColumnElement[bool]:
+    wanted = aliased(IngredientCategory)
+    found = (
+        select(func.count(wanted.id.distinct()))
+        .select_from(RecipeIngredient)
+        .join(Ingredient, Ingredient.id == RecipeIngredient.ingredient_id)
+        .join(IngredientCategory, IngredientCategory.id == Ingredient.category_id)
+        .join(wanted, wanted.id.in_([IngredientCategory.id, IngredientCategory.parent_id]))
+        .where(RecipeIngredient.recipe_id == Recipe.id, wanted.id.in_(category_ids))
+        .correlate(Recipe)
+        .scalar_subquery()
+    )
+    return found == len(category_ids)
+
+
+def _conditions(filters: RecipeFiltersDTO, words: tuple[str, ...]) -> list[ColumnElement[bool]]:
+    conditions = [Recipe.search_title.contains(f" {word}", autoescape=True) for word in words]
+    if filters.tag_ids:
+        conditions.append(_has_all_tags(filters.tag_ids))
+    if filters.ingredient_ids:
+        conditions.append(_has_all_ingredients(filters.ingredient_ids))
+    if filters.category_ids:
+        conditions.append(_has_all_categories(filters.category_ids))
+    if filters.max_active_time is not None:
+        conditions.append(Recipe.active_time_minutes <= filters.max_active_time)
+    return conditions
 
 
 class SqlRecipeRepository:
@@ -88,13 +143,19 @@ class SqlRecipeRepository:
         return {recipe_id: tuple(tag_ids) for recipe_id, tag_ids in tags.items()}
 
     async def list_page(
-        self, workspace_id: UUID, sort: RecipeSort, after: RecipeCursorDTO | None, limit: int
+        self,
+        workspace_id: UUID,
+        sort: RecipeSort,
+        filters: RecipeFiltersDTO,
+        words: tuple[str, ...],
+        after: RecipeCursorDTO | None,
+        limit: int,
     ) -> list[RecipeSummaryDTO]:
         key = SORT_KEYS[sort]
         descending = sort is RecipeSort.NEWEST
         query = select(
             Recipe.id, Recipe.title, Recipe.active_time_minutes, Recipe.created_at
-        ).where(Recipe.workspace_id == workspace_id)
+        ).where(Recipe.workspace_id == workspace_id, *_conditions(filters, words))
         if after is not None:
             place = tuple_(key, Recipe.id)
             last = tuple_(
@@ -122,12 +183,15 @@ class SqlRecipeRepository:
         query = select(func.count()).select_from(Recipe).where(Recipe.workspace_id == workspace_id)
         return await self._session.scalar(query) or 0
 
-    async def create(self, workspace_id: UUID, user_id: UUID, recipe: RecipeInputDTO) -> RecipeDTO:
+    async def create(
+        self, workspace_id: UUID, user_id: UUID, recipe: RecipeInputDTO, search_title: str
+    ) -> RecipeDTO:
         query = (
             insert(Recipe)
             .values(
                 workspace_id=workspace_id,
                 title=recipe.title,
+                search_title=search_title,
                 instructions=recipe.instructions,
                 active_time_minutes=recipe.active_time_minutes,
                 created_by=user_id,
@@ -150,12 +214,15 @@ class SqlRecipeRepository:
             tag_ids=await self._tag_ids(recipe_id),
         )
 
-    async def replace(self, recipe_id: UUID, recipe: RecipeInputDTO) -> RecipeDTO:
+    async def replace(
+        self, recipe_id: UUID, recipe: RecipeInputDTO, search_title: str
+    ) -> RecipeDTO:
         await self._session.execute(
             update(Recipe)
             .where(Recipe.id == recipe_id)
             .values(
                 title=recipe.title,
+                search_title=search_title,
                 instructions=recipe.instructions,
                 active_time_minutes=recipe.active_time_minutes,
                 updated_at=func.now(),

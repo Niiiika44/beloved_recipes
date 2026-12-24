@@ -1,6 +1,7 @@
+import re
 from decimal import Decimal
 
-from app.core.text import line_problem, normalize_line, normalize_text
+from app.core.text import line_problem, normalize_line, normalize_text, search_key
 from app.modules.catalog.domain.enums import Dimension, Unit
 from app.modules.catalog.domain.exceptions import (
     InvalidActiveTimeError,
@@ -29,6 +30,14 @@ def normalize_recipe_title(raw: str) -> str:
     if problem is not None:
         raise InvalidRecipeTitleError(problem)
     return title
+
+
+def title_words(raw: str) -> tuple[str, ...]:
+    return tuple(re.findall(r"\w+", search_key(raw)))
+
+
+def title_key(title: str) -> str:
+    return "".join(f" {word}" for word in title_words(title))
 
 
 def normalize_instructions(raw: str) -> str:

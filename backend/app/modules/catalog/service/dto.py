@@ -103,6 +103,14 @@ class RecipeDTO:
 
 
 @dataclass(frozen=True, slots=True)
+class RecipeFiltersDTO:
+    tag_ids: tuple[UUID, ...]
+    ingredient_ids: tuple[UUID, ...]
+    category_ids: tuple[UUID, ...]
+    max_active_time: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class RecipeCursorDTO:
     key: datetime | str | int | None
     id: UUID

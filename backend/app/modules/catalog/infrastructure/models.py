@@ -91,6 +91,7 @@ class Recipe(IdMixin, TimestampMixin, Base):
         ForeignKey("workspaces.id", ondelete="CASCADE"),
     )
     title: Mapped[str] = mapped_column(String(collation="ru-x-icu"))
+    search_title: Mapped[str] = mapped_column(String(collation="C"))
     instructions: Mapped[str]
     active_time_minutes: Mapped[int | None] = mapped_column(SmallInteger)
     created_by: Mapped[uuid.UUID | None] = mapped_column(

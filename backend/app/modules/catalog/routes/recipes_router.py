@@ -24,6 +24,7 @@ from app.modules.catalog.service.dto import (
     RecipeChangesDTO,
     RecipeCursorDTO,
     RecipeDTO,
+    RecipeFiltersDTO,
     RecipeInputDTO,
     RecipeLineInputDTO,
 )
@@ -96,6 +97,15 @@ def _after(query: RecipeListQuery) -> RecipeCursorDTO | None:
     return RecipeCursorDTO(key=cursor.k, id=cursor.id)
 
 
+def _filters(query: RecipeListQuery) -> RecipeFiltersDTO:
+    return RecipeFiltersDTO(
+        tag_ids=tuple(query.tag_id),
+        ingredient_ids=tuple(query.ingredient_id),
+        category_ids=tuple(query.category_id),
+        max_active_time=query.max_active_time,
+    )
+
+
 def _next_cursor(cursor: RecipeCursorDTO | None, sort: RecipeSort) -> str | None:
     if cursor is None:
         return None
@@ -105,7 +115,7 @@ def _next_cursor(cursor: RecipeCursorDTO | None, sort: RecipeSort) -> str | None
 @router.get(
     "",
     response_model=RecipePageResponse,
-    summary="List recipes of a workspace page by page",
+    summary="List and filter recipes of a workspace page by page",
     responses={
         422: {
             "description": "Workspace id is not a UUID, a query parameter is unknown or invalid,"
@@ -119,7 +129,13 @@ async def get_recipes(
     uow: Annotated[UnitOfWork, Depends(get_uow)],
 ) -> RecipePageResponse:
     page = await list_recipes(
-        access=access, sort=query.sort, after=_after(query), limit=query.limit, uow=uow
+        access=access,
+        sort=query.sort,
+        filters=_filters(query),
+        title=query.q,
+        after=_after(query),
+        limit=query.limit,
+        uow=uow,
     )
     return RecipePageResponse(
         items=[

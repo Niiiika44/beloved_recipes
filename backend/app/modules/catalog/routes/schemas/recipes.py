@@ -7,6 +7,12 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.api.pagination import CURSOR_MAX_LENGTH, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX
 from app.modules.catalog.domain.enums import RecipeSort, Unit
+from app.modules.catalog.domain.filters import (
+    FILTER_CATEGORIES_MAX,
+    FILTER_INGREDIENTS_MAX,
+    FILTER_TAGS_MAX,
+    TITLE_QUERY_MAX_LENGTH,
+)
 from app.modules.catalog.domain.recipes import ACTIVE_TIME_MAX_MINUTES, RECIPE_TITLE_MAX_LENGTH
 from app.modules.catalog.routes.schemas.ingredients import IngredientResponse
 
@@ -94,11 +100,39 @@ class RecipeListQuery(BaseModel):
         RecipeSort.NEWEST,
         description="newest first, by title, or by active time with unknown time last",
     )
+    tag_id: list[UUID] = Field(
+        default_factory=list,
+        max_length=FILTER_TAGS_MAX,
+        description="Only recipes with all of these tags; repeat the parameter for each",
+    )
+    ingredient_id: list[UUID] = Field(
+        default_factory=list,
+        max_length=FILTER_INGREDIENTS_MAX,
+        description="Only recipes with all of these ingredients",
+    )
+    category_id: list[UUID] = Field(
+        default_factory=list,
+        max_length=FILTER_CATEGORIES_MAX,
+        description="Only recipes with an ingredient from each of these categories"
+        " or their subcategories",
+    )
+    max_active_time: int | None = Field(
+        None,
+        ge=1,
+        le=ACTIVE_TIME_MAX_MINUTES,
+        description="Only recipes known to take at most this many minutes",
+    )
+    q: str = Field(
+        "",
+        max_length=TITLE_QUERY_MAX_LENGTH,
+        description="Only recipes whose title has words starting with each word given",
+    )
     limit: int = Field(PAGE_LIMIT_DEFAULT, ge=1, le=PAGE_LIMIT_MAX, description="Recipes per page")
     cursor: str | None = Field(
         None,
         max_length=CURSOR_MAX_LENGTH,
-        description="next_cursor of the previous page with the same sort; omit for the first page",
+        description="next_cursor of the previous page with the same sort and filters;"
+        " omit for the first page",
     )
 
 

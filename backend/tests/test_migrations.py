@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from alembic import command
 from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.core.models import Base
+from app.modules.catalog.domain.recipes import title_key
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 ALEMBIC_DIR = ALEMBIC_INI.parent / "alembic"
@@ -56,6 +57,7 @@ REVISION_BEFORE_SEED = "0011"
 REVISION_BEFORE_RECIPES = "0012"
 REVISION_BEFORE_TAGS = "0013"
 REVISION_BEFORE_RECIPE_INDEXES = "0014"
+REVISION_BEFORE_SEARCH_TITLE = "0015"
 SEED_SNAPSHOT = ALEMBIC_DIR / "versions" / "data" / "0012_ingredients.json"
 PASSWORD_HASH = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo"
 
@@ -1797,8 +1799,8 @@ async def _new_recipe(
     identifier = uuid.uuid7()
     await connection.execute(
         text(
-            "INSERT INTO recipes (id, workspace_id, title, instructions)"
-            " VALUES (:id, :workspace, 'Рамен', '')"
+            "INSERT INTO recipes (id, workspace_id, title, search_title, instructions)"
+            " VALUES (:id, :workspace, 'Рамен', ' рамен', '')"
         ),
         {"id": identifier, "workspace": workspace_id},
     )
@@ -1828,6 +1830,7 @@ async def test_recipe_columns_have_agreed_types_and_nullability() -> None:
         "recipes.id": ("uuid", "NO", None, None),
         "recipes.workspace_id": ("uuid", "NO", None, None),
         "recipes.title": ("varchar", "NO", None, None),
+        "recipes.search_title": ("varchar", "NO", None, None),
         "recipes.instructions": ("varchar", "NO", None, None),
         "recipes.active_time_minutes": ("int2", "YES", 16, 0),
         "recipes.created_by": ("uuid", "YES", None, None),
@@ -2117,3 +2120,64 @@ async def test_recipe_indexes_go_down_and_up_with_recipes_in_place() -> None:
     assert await _title_collation() == "ru-x-icu"
     async with get_engine().connect() as connection:
         assert await connection.scalar(text("SELECT count(*) FROM recipes")) == 1
+
+
+async def test_search_title_has_no_default_and_a_byte_order_collation() -> None:
+    async with get_engine().connect() as connection:
+        column = await connection.execute(
+            text(
+                "SELECT collation_name, column_default FROM information_schema.columns"
+                " WHERE table_name = 'recipes' AND column_name = 'search_title'"
+            )
+        )
+
+    assert tuple(column.one()) == ("C", None)
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_search_titles_of_old_recipes_are_the_ones_the_application_makes() -> None:
+    titles = [
+        "Салат «Оливье»",
+        "Ёжики по-домашнему",
+        "Е\u0308жики",
+        "Пирог №1 ½",
+        "snake_case 100%",
+        "🍲",
+        "Straße  ＡＢＣ",
+    ]
+    await _migrate(command.downgrade, REVISION_BEFORE_SEARCH_TITLE)
+    async with get_engine().begin() as connection:
+        workspace_id = await _new_workspace(connection)
+        await connection.execute(
+            text(
+                "INSERT INTO recipes (id, workspace_id, title, instructions, updated_at)"
+                " VALUES (:id, :workspace, :title, '', '2026-01-01T00:00:00Z')"
+            ),
+            [{"id": uuid.uuid7(), "workspace": workspace_id, "title": title} for title in titles],
+        )
+
+    await _migrate(command.upgrade, "head")
+
+    async with get_engine().connect() as connection:
+        rows = (
+            await connection.execute(text("SELECT title, search_title, updated_at FROM recipes"))
+        ).all()
+    assert {row.title: row.search_title for row in rows} == {
+        title: title_key(title) for title in titles
+    }
+    assert {row.updated_at for row in rows} == {datetime(2026, 1, 1, tzinfo=UTC)}
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_downgrade_before_search_title_keeps_the_recipes() -> None:
+    async with get_engine().begin() as connection:
+        await _new_recipe(connection, await _new_workspace(connection))
+
+    await _migrate(command.downgrade, REVISION_BEFORE_SEARCH_TITLE)
+
+    async with get_engine().connect() as connection:
+        columns = await connection.execute(
+            text("SELECT column_name FROM information_schema.columns WHERE table_name = 'recipes'")
+        )
+        assert "search_title" not in set(columns.scalars())
+        assert await connection.scalar(text("SELECT title FROM recipes")) == "Рамен"

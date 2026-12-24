@@ -18,12 +18,15 @@ from app.modules.catalog.domain.recipes import (
     normalize_instructions,
     normalize_note,
     normalize_recipe_title,
+    title_key,
+    title_words,
 )
 from app.modules.catalog.service.dto import (
     FieldChangeDTO,
     RecipeChangesDTO,
     RecipeCursorDTO,
     RecipeDTO,
+    RecipeFiltersDTO,
     RecipeInputDTO,
     RecipeLineInputDTO,
     RecipePageDTO,
@@ -148,7 +151,9 @@ async def create_recipe(
             raise QuotaExceededError("recipes", quota)
         await _ensure_usable(access, recipe_checked.ingredients, uow)
         await _ensure_tags(access, recipe.tag_ids, set(recipe_checked.tag_ids), uow)
-        created = await uow.recipes.create(access.workspace_id, access.user_id, recipe_checked)
+        created = await uow.recipes.create(
+            access.workspace_id, access.user_id, recipe_checked, title_key(recipe_checked.title)
+        )
         await uow.commit()
     audit.recipe_created(access.workspace_id, access.user_id, created.id)
     return created
@@ -172,15 +177,31 @@ def _sort_key(recipe: RecipeSummaryDTO, sort: RecipeSort) -> datetime | str | in
             return recipe.active_time_minutes
 
 
+def _distinct_filters(filters: RecipeFiltersDTO) -> RecipeFiltersDTO:
+    return replace(
+        filters,
+        tag_ids=tuple(dict.fromkeys(filters.tag_ids)),
+        ingredient_ids=tuple(dict.fromkeys(filters.ingredient_ids)),
+        category_ids=tuple(dict.fromkeys(filters.category_ids)),
+    )
+
+
 async def list_recipes(
     access: WorkspaceAccessDTO,
     sort: RecipeSort,
+    filters: RecipeFiltersDTO,
+    title: str,
     after: RecipeCursorDTO | None,
     limit: int,
     uow: UnitOfWork,
 ) -> RecipePageDTO:
+    words = title_words(title)
+    if title.strip() and not words:
+        return RecipePageDTO(items=(), next_cursor=None)
     async with uow:
-        found = await uow.recipes.list_page(access.workspace_id, sort, after, limit + 1)
+        found = await uow.recipes.list_page(
+            access.workspace_id, sort, _distinct_filters(filters), words, after, limit + 1
+        )
     items = tuple(found[:limit])
     if len(found) <= limit:
         return RecipePageDTO(items=items, next_cursor=None)
@@ -232,7 +253,7 @@ async def update_recipe(
             await _ensure_usable(access, wanted.ingredients, uow)
         if checked.tag_ids is not None and "tag_ids" in changed:
             await _ensure_tags(access, checked.tag_ids.new, _added_tags(checked.tag_ids), uow)
-        updated = await uow.recipes.replace(recipe_id, wanted)
+        updated = await uow.recipes.replace(recipe_id, wanted, title_key(wanted.title))
         await uow.commit()
     audit.recipe_updated(access.workspace_id, access.user_id, recipe_id, fields=changed)
     return updated

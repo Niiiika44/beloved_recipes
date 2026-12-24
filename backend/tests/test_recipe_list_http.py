@@ -8,9 +8,10 @@ import httpx
 import pytest
 from catalog_cook import Cook, new_cook
 from fastapi import FastAPI
+from sqlalchemy import select
 
 from app.core.db import get_session_factory
-from app.modules.catalog.infrastructure.models import Recipe
+from app.modules.catalog.infrastructure.models import Ingredient, Recipe
 
 START = datetime(2026, 12, 24, 12, tzinfo=UTC)
 SORTS = ["newest", "title", "active_time"]
@@ -26,6 +27,7 @@ async def _fill(cook: Cook, count: int) -> list[str]:
             id=uuid.uuid4(),
             workspace_id=cook.workspace_id,
             title=f"Рецепт {number:02}",
+            search_title=f" рецепт {number:02}",
             instructions="",
             active_time_minutes=None if number % 3 == 0 else number,
             created_at=START - timedelta(minutes=number),
@@ -225,6 +227,12 @@ async def test_cursor_belongs_to_its_sort(cook: Cook) -> None:
         ({"sort": "oldest"}, "sort"),
         ({"cursor": "a" * 2049}, "cursor"),
         ({"tag": "завтрак"}, "tag"),
+        ({"max_active_time": 0}, "max_active_time"),
+        ({"max_active_time": 1441}, "max_active_time"),
+        ({"q": "а" * 101}, "q"),
+        ({"tag_id": [str(uuid.uuid4()) for _ in range(11)]}, "tag_id"),
+        ({"ingredient_id": [str(uuid.uuid4()) for _ in range(11)]}, "ingredient_id"),
+        ({"category_id": [str(uuid.uuid4()) for _ in range(6)]}, "category_id"),
     ],
 )
 async def test_unknown_or_invalid_parameter_is_refused(
@@ -237,15 +245,88 @@ async def test_unknown_or_invalid_parameter_is_refused(
     assert response.json()["errors"][0]["loc"] == ["query", loc]
 
 
-async def test_largest_page_is_allowed(cook: Cook) -> None:
-    assert (await _get(cook, limit=100)).status_code == 200
+async def test_largest_values_are_allowed(cook: Cook) -> None:
+    response = await _get(
+        cook,
+        limit=100,
+        max_active_time=1440,
+        q="а" * 100,
+        tag_id=[str(uuid.uuid4()) for _ in range(10)],
+        ingredient_id=[str(uuid.uuid4()) for _ in range(10)],
+        category_id=[str(uuid.uuid4()) for _ in range(5)],
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "next_cursor": None}
+
+
+async def test_filter_that_is_not_an_id_is_refused(cook: Cook) -> None:
+    for name in ("tag_id", "ingredient_id", "category_id"):
+        response = await _get(cook, **{name: "abc"})
+
+        assert response.status_code == 422
+        assert response.json()["errors"][0]["loc"] == ["query", name, 0]
+
+
+async def test_each_filter_of_the_address_is_applied(cook: Cook) -> None:
+    await _fill(cook, 2)
+    async with get_session_factory()() as session:
+        steak = (
+            await session.execute(
+                select(Ingredient.id, Ingredient.category_id)
+                .where(Ingredient.workspace_id.is_(None), Ingredient.category_id.is_not(None))
+                .limit(1)
+            )
+        ).one()
+    tag = await cook.send("POST", f"/api/v1/workspaces/{cook.workspace_id}/tags", {"name": "Ужин"})
+    tag_id = tag.json()["id"]
+    body = {
+        "title": "Рагу «Домашнее»",
+        "active_time_minutes": 1,
+        "tag_ids": [tag_id],
+        "ingredients": [{"ingredient_id": str(steak.id), "amount": "1", "unit": "g", "note": None}],
+    }
+    wanted = (await cook.send("POST", _path(cook), body)).json()["id"]
+    await cook.send("POST", _path(cook), {"title": "Чай"})
+
+    for params in (
+        {"tag_id": [tag_id, tag_id]},
+        {"ingredient_id": str(steak.id)},
+        {"category_id": str(steak.category_id)},
+        {"max_active_time": 1, "tag_id": tag_id},
+        {"q": "домашн"},
+    ):
+        response = await _get(cook, **params)
+        assert [item["id"] for item in response.json()["items"]] == [wanted], params
+    assert len((await _get(cook, max_active_time=1)).json()["items"]) == 2
+
+
+async def test_renamed_recipe_is_found_by_its_new_title_only(cook: Cook) -> None:
+    created = await cook.send("POST", _path(cook), {"title": "Борщ"})
+    path = f"{_path(cook)}/{created.json()['id']}"
+
+    await cook.send("PATCH", path, {"title": {"old": "Борщ", "new": "Щи"}})
+
+    assert (await _get(cook, q="борщ")).json()["items"] == []
+    assert len((await _get(cook, q="щи")).json()["items"]) == 1
+
+
+@pytest.mark.parametrize("q", ["%", "_%", "\x00", "🍲", "' OR 1=1 --"])
+async def test_strange_title_query_finds_nothing_and_breaks_nothing(cook: Cook, q: str) -> None:
+    await _fill(cook, 2)
+
+    response = await _get(cook, q=q)
+
+    assert response.status_code == 200
+    assert response.json()["items"] == []
 
 
 def test_recipe_list_is_described_in_openapi(app: FastAPI) -> None:
     operation = app.openapi()["paths"]["/api/v1/workspaces/{workspace_id}/recipes"]["get"]
 
     names = {parameter["name"] for parameter in operation["parameters"]}
-    assert {"workspace_id", "sort", "limit", "cursor"} <= names
+    assert names >= {"workspace_id", "sort", "limit", "cursor"}
+    assert names >= {"tag_id", "ingredient_id", "category_id", "max_active_time", "q"}
     assert {"200", "401", "403", "404", "422", "429", "503"} <= set(operation["responses"])
     assert "cursor-invalid" in operation["responses"]["422"]["description"]
     assert operation["summary"]

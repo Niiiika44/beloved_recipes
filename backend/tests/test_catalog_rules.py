@@ -38,6 +38,8 @@ from app.modules.catalog.domain.recipes import (
     normalize_instructions,
     normalize_note,
     normalize_recipe_title,
+    title_key,
+    title_words,
 )
 from app.modules.catalog.domain.tags import TAG_NAME_MAX_LENGTH, normalize_tag_name
 from app.modules.catalog.domain.units import UNIT_DIMENSION
@@ -398,3 +400,30 @@ def test_recipe_has_at_most_ten_tags() -> None:
 
 def test_unknown_tag_names_its_place_in_the_list() -> None:
     assert UnknownTagError(4).loc == ("tag_ids", 4)
+
+
+@pytest.mark.parametrize(
+    ("raw", "words"),
+    [
+        ("Борщ", ("борщ",)),
+        ("  Салат   «Оливье» ", ("салат", "оливье")),
+        ("Ёжики по-домашнему", ("ежики", "по", "домашнему")),
+        ("Е\u0308жики", ("ежики",)),
+        ("Пирог №1", ("пирог", "no1")),
+        ("snake_case", ("snake_case",)),
+        ("Суп, суп!", ("суп", "суп")),
+        ("бо\x00рщ", ("бо", "рщ")),
+        ("%", ()),
+        ("🍲", ()),
+        ("", ()),
+    ],
+)
+def test_title_words_are_only_letters_digits_and_underscores(
+    raw: str, words: tuple[str, ...]
+) -> None:
+    assert title_words(raw) == words
+
+
+def test_every_word_of_a_title_key_starts_after_a_space() -> None:
+    assert title_key("Салат «Оливье»") == " салат оливье"
+    assert title_key("🍲") == ""

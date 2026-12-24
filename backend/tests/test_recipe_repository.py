@@ -24,6 +24,8 @@ from app.modules.catalog.infrastructure.repositories.tags import SqlTagRepositor
 from app.modules.catalog.service.dto import RecipeInputDTO, RecipeLineInputDTO
 from app.modules.identity.infrastructure.models import User, Workspace
 
+KEY = " рамен"
+
 
 @pytest.fixture
 async def session(migrated_schema: None) -> AsyncIterator[AsyncSession]:
@@ -100,6 +102,7 @@ async def test_created_recipe_is_what_is_read_back(session: AsyncSession) -> Non
             (salt, None, Unit.TO_TASTE, None),
             (kimchi, "50", Unit.G, "сверху"),
         ),
+        KEY,
     )
 
     assert await repository.get(workspace_id, created.id) == created
@@ -125,7 +128,7 @@ async def test_lines_keep_the_order_they_were_written_in(session: AsyncSession) 
     ids = [await _local(session, workspace_id, name) for name in names]
 
     created = await SqlRecipeRepository(session).create(
-        workspace_id, await _user(session), _recipe(*[(i, "1", Unit.PIECE, None) for i in ids])
+        workspace_id, await _user(session), _recipe(*[(i, "1", Unit.PIECE, None) for i in ids]), KEY
     )
     await session.execute(
         update(RecipeIngredient)
@@ -142,7 +145,7 @@ async def test_recipe_without_ingredients_is_found(session: AsyncSession) -> Non
     workspace_id = await _workspace(session)
     repository = SqlRecipeRepository(session)
 
-    created = await repository.create(workspace_id, await _user(session), _recipe())
+    created = await repository.create(workspace_id, await _user(session), _recipe(), KEY)
 
     assert created.ingredients == ()
     assert await repository.get(workspace_id, created.id) == created
@@ -153,7 +156,7 @@ async def test_card_shows_the_current_ingredient_name(session: AsyncSession) -> 
     kimchi = await _local(session, workspace_id, "Кимчи")
     repository = SqlRecipeRepository(session)
     created = await repository.create(
-        workspace_id, await _user(session), _recipe((kimchi, "1", Unit.G, None))
+        workspace_id, await _user(session), _recipe((kimchi, "1", Unit.G, None)), KEY
     )
 
     await session.execute(update(Ingredient).where(Ingredient.id == kimchi).values(name="Капуста"))
@@ -167,7 +170,7 @@ async def test_recipe_is_found_only_in_its_workspace(session: AsyncSession) -> N
     workspace_id = await _workspace(session)
     other = await _workspace(session)
     repository = SqlRecipeRepository(session)
-    created = await repository.create(workspace_id, await _user(session), _recipe())
+    created = await repository.create(workspace_id, await _user(session), _recipe(), KEY)
 
     assert await repository.get(other, created.id) is None
     assert await repository.get(workspace_id, uuid.uuid7()) is None
@@ -179,8 +182,8 @@ async def test_count_sees_only_its_workspace(session: AsyncSession) -> None:
     author = await _user(session)
     repository = SqlRecipeRepository(session)
     for _ in range(3):
-        await repository.create(workspace_id, author, _recipe())
-    await repository.create(other, author, _recipe())
+        await repository.create(workspace_id, author, _recipe(), KEY)
+    await repository.create(other, author, _recipe(), KEY)
 
     assert await repository.count(workspace_id) == 3
     assert await repository.count(other) == 1
@@ -192,7 +195,7 @@ async def test_full_card_is_read_in_three_queries(session: AsyncSession) -> None
     kimchi = await _local(session, workspace_id, "Кимчи")
     repository = SqlRecipeRepository(session)
     created = await repository.create(
-        workspace_id, await _user(session), _recipe(*[(kimchi, "1", Unit.G, None)] * 40)
+        workspace_id, await _user(session), _recipe(*[(kimchi, "1", Unit.G, None)] * 40), KEY
     )
     statements = _statements(session)
 
@@ -223,7 +226,7 @@ async def test_ingredient_is_used_while_some_recipe_has_it(session: AsyncSession
     miso = await _local(session, workspace_id, "Мисо")
     ingredients = SqlIngredientRepository(session)
     await SqlRecipeRepository(session).create(
-        workspace_id, await _user(session), _recipe((kimchi, "1", Unit.G, None))
+        workspace_id, await _user(session), _recipe((kimchi, "1", Unit.G, None)), KEY
     )
 
     assert await ingredients.is_used(kimchi)
@@ -242,9 +245,10 @@ async def test_replaced_recipe_has_only_the_new_fields_and_lines(session: AsyncS
         _recipe(
             (kimchi, "1", Unit.G, "a"), (kimchi, "2", Unit.G, "b"), (salt, None, Unit.PINCH, None)
         ),
+        KEY,
     )
     neighbour = await repository.create(
-        workspace_id, await _user(session), _recipe((kimchi, "3", Unit.G, "соседний"))
+        workspace_id, await _user(session), _recipe((kimchi, "3", Unit.G, "соседний")), KEY
     )
     await session.execute(
         update(Recipe)
@@ -258,7 +262,7 @@ async def test_replaced_recipe_has_only_the_new_fields_and_lines(session: AsyncS
         ingredients=(RecipeLineInputDTO(salt, Decimal("5"), Unit.G, "крупная"),),
     )
 
-    replaced = await repository.replace(created.id, wanted)
+    replaced = await repository.replace(created.id, wanted, KEY)
 
     assert await repository.get(workspace_id, created.id) == replaced
     assert await repository.get(workspace_id, neighbour.id) == neighbour
@@ -280,10 +284,10 @@ async def test_replaced_recipe_may_lose_all_lines(session: AsyncSession) -> None
     kimchi = await _local(session, workspace_id, "Кимчи")
     repository = SqlRecipeRepository(session)
     created = await repository.create(
-        workspace_id, await _user(session), _recipe((kimchi, "1", Unit.G, None))
+        workspace_id, await _user(session), _recipe((kimchi, "1", Unit.G, None)), KEY
     )
 
-    replaced = await repository.replace(created.id, _recipe())
+    replaced = await repository.replace(created.id, _recipe(), KEY)
 
     assert replaced.ingredients == ()
     assert not await SqlIngredientRepository(session).is_used(kimchi)
@@ -296,9 +300,9 @@ async def test_deleted_recipe_takes_its_lines_and_frees_its_ingredients(
     kimchi = await _local(session, workspace_id, "Кимчи")
     recipes = SqlRecipeRepository(session)
     created = await recipes.create(
-        workspace_id, await _user(session), _recipe((kimchi, "1", Unit.G, None))
+        workspace_id, await _user(session), _recipe((kimchi, "1", Unit.G, None)), KEY
     )
-    neighbour = await recipes.create(workspace_id, await _user(session), _recipe())
+    neighbour = await recipes.create(workspace_id, await _user(session), _recipe(), KEY)
 
     assert await recipes.delete(workspace_id, created.id)
 
@@ -316,7 +320,7 @@ async def test_deleted_recipe_takes_its_lines_and_frees_its_ingredients(
 async def test_recipe_is_deleted_only_from_its_workspace(session: AsyncSession) -> None:
     workspace_id = await _workspace(session)
     recipes = SqlRecipeRepository(session)
-    created = await recipes.create(workspace_id, await _user(session), _recipe())
+    created = await recipes.create(workspace_id, await _user(session), _recipe(), KEY)
 
     assert not await recipes.delete(await _workspace(session), created.id)
     assert not await recipes.delete(workspace_id, uuid.uuid7())
@@ -343,7 +347,7 @@ async def test_recipe_is_read_back_with_its_tags_in_order_of_id(session: AsyncSe
     repository = SqlRecipeRepository(session)
 
     created = await repository.create(
-        workspace_id, await _user(session), _tagged(third, first, second)
+        workspace_id, await _user(session), _tagged(third, first, second), KEY
     )
 
     assert created.tag_ids == (first, second, third)
@@ -355,11 +359,11 @@ async def test_replace_swaps_the_tags_of_one_recipe_only(session: AsyncSession) 
     first, second, third = await _tag_ids(session, workspace_id, 3)
     author = await _user(session)
     repository = SqlRecipeRepository(session)
-    recipe = await repository.create(workspace_id, author, _tagged(first, second))
-    neighbour = await repository.create(workspace_id, author, _tagged(first))
+    recipe = await repository.create(workspace_id, author, _tagged(first, second), KEY)
+    neighbour = await repository.create(workspace_id, author, _tagged(first), KEY)
 
-    swapped = await repository.replace(recipe.id, _tagged(second, third))
-    stripped = await repository.replace(neighbour.id, _tagged())
+    swapped = await repository.replace(recipe.id, _tagged(second, third), KEY)
+    stripped = await repository.replace(neighbour.id, _tagged(), KEY)
 
     assert swapped.tag_ids == (second, third)
     assert await repository.get(workspace_id, recipe.id) == swapped
@@ -370,7 +374,9 @@ async def test_deleted_tag_leaves_its_recipes_otherwise_untouched(session: Async
     workspace_id = await _workspace(session)
     first, second = await _tag_ids(session, workspace_id, 2)
     repository = SqlRecipeRepository(session)
-    recipe = await repository.create(workspace_id, await _user(session), _tagged(first, second))
+    recipe = await repository.create(
+        workspace_id, await _user(session), _tagged(first, second), KEY
+    )
     long_ago = datetime(2026, 1, 1, tzinfo=UTC)
     await session.execute(update(Recipe).where(Recipe.id == recipe.id).values(updated_at=long_ago))
 
@@ -387,9 +393,30 @@ async def test_deleted_recipe_drops_its_links_but_not_the_tags(session: AsyncSes
     workspace_id = await _workspace(session)
     [tag_id] = await _tag_ids(session, workspace_id, 1)
     repository = SqlRecipeRepository(session)
-    recipe = await repository.create(workspace_id, await _user(session), _tagged(tag_id))
+    recipe = await repository.create(workspace_id, await _user(session), _tagged(tag_id), KEY)
 
     assert await repository.delete(workspace_id, recipe.id)
 
     assert await session.scalar(select(func.count()).select_from(RecipeTag)) == 0
     assert await SqlTagRepository(session).get(workspace_id, tag_id) is not None
+
+
+async def test_search_title_is_written_on_creation_and_replacement(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    author = await _user(session)
+    repository = SqlRecipeRepository(session)
+    recipe = await repository.create(workspace_id, author, _recipe(), " рамен")
+    neighbour = await repository.create(workspace_id, author, _recipe(), " сосед")
+
+    async def written(recipe_id: uuid.UUID) -> str | None:
+        found: str | None = await session.scalar(
+            select(Recipe.search_title).where(Recipe.id == recipe_id)
+        )
+        return found
+
+    created = await written(recipe.id)
+    await repository.replace(recipe.id, _recipe(), " борщ")
+
+    assert created == " рамен"
+    assert await written(recipe.id) == " борщ"
+    assert await written(neighbour.id) == " сосед"
