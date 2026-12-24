@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from enum import Enum
 from typing import Final
@@ -99,6 +100,27 @@ class RecipeDTO:
     active_time_minutes: int | None
     ingredients: tuple[RecipeLineDTO, ...]
     tag_ids: tuple[UUID, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RecipeCursorDTO:
+    key: datetime | str | int | None
+    id: UUID
+
+
+@dataclass(frozen=True, slots=True)
+class RecipeSummaryDTO:
+    id: UUID
+    title: str
+    active_time_minutes: int | None
+    tag_ids: tuple[UUID, ...]
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class RecipePageDTO:
+    items: tuple[RecipeSummaryDTO, ...]
+    next_cursor: RecipeCursorDTO | None
 
 
 @dataclass(frozen=True, slots=True)

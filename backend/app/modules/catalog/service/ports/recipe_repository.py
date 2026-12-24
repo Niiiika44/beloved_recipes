@@ -1,7 +1,13 @@
 from typing import Protocol
 from uuid import UUID
 
-from app.modules.catalog.service.dto import RecipeDTO, RecipeInputDTO
+from app.modules.catalog.domain.enums import RecipeSort
+from app.modules.catalog.service.dto import (
+    RecipeCursorDTO,
+    RecipeDTO,
+    RecipeInputDTO,
+    RecipeSummaryDTO,
+)
 
 
 class RecipeRepository(Protocol):
@@ -12,6 +18,10 @@ class RecipeRepository(Protocol):
     ) -> RecipeDTO: ...
 
     async def get(self, workspace_id: UUID, recipe_id: UUID) -> RecipeDTO | None: ...
+
+    async def list_page(
+        self, workspace_id: UUID, sort: RecipeSort, after: RecipeCursorDTO | None, limit: int
+    ) -> list[RecipeSummaryDTO]: ...
 
     async def replace(self, recipe_id: UUID, recipe: RecipeInputDTO) -> RecipeDTO: ...
 

@@ -69,6 +69,13 @@ class FieldError(InvalidInputError):
         self.loc = loc or (self.field,)
 
 
+class InvalidCursorError(InvalidInputError):
+    code = "cursor_invalid"
+
+    def __init__(self) -> None:
+        super().__init__("Cursor is malformed or belongs to another sort")
+
+
 class NotAuthenticatedError(AppError):
     pass
 

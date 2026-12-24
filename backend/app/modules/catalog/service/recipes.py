@@ -1,7 +1,9 @@
 from dataclasses import replace
+from datetime import datetime
 from uuid import UUID
 
 from app.core.exceptions import EditConflictError, QuotaExceededError
+from app.modules.catalog.domain.enums import RecipeSort
 from app.modules.catalog.domain.exceptions import (
     RecipeNotFoundError,
     UnknownIngredientError,
@@ -20,9 +22,12 @@ from app.modules.catalog.domain.recipes import (
 from app.modules.catalog.service.dto import (
     FieldChangeDTO,
     RecipeChangesDTO,
+    RecipeCursorDTO,
     RecipeDTO,
     RecipeInputDTO,
     RecipeLineInputDTO,
+    RecipePageDTO,
+    RecipeSummaryDTO,
 )
 from app.modules.catalog.service.ports.audit_events import AuditEvents
 from app.modules.catalog.service.ports.unit_of_work import UnitOfWork
@@ -155,6 +160,34 @@ async def get_recipe(access: WorkspaceAccessDTO, recipe_id: UUID, uow: UnitOfWor
     if recipe is None:
         raise RecipeNotFoundError()
     return recipe
+
+
+def _sort_key(recipe: RecipeSummaryDTO, sort: RecipeSort) -> datetime | str | int | None:
+    match sort:
+        case RecipeSort.NEWEST:
+            return recipe.created_at
+        case RecipeSort.TITLE:
+            return recipe.title
+        case RecipeSort.ACTIVE_TIME:
+            return recipe.active_time_minutes
+
+
+async def list_recipes(
+    access: WorkspaceAccessDTO,
+    sort: RecipeSort,
+    after: RecipeCursorDTO | None,
+    limit: int,
+    uow: UnitOfWork,
+) -> RecipePageDTO:
+    async with uow:
+        found = await uow.recipes.list_page(access.workspace_id, sort, after, limit + 1)
+    items = tuple(found[:limit])
+    if len(found) <= limit:
+        return RecipePageDTO(items=items, next_cursor=None)
+    last = items[-1]
+    return RecipePageDTO(
+        items=items, next_cursor=RecipeCursorDTO(key=_sort_key(last, sort), id=last.id)
+    )
 
 
 async def update_recipe(

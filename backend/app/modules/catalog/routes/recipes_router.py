@@ -1,21 +1,28 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.api.idempotency import with_idempotency
+from app.api.pagination import decode_cursor, encode_cursor
 from app.api.paths import API_V1_PREFIX, WORKSPACES_PATH
+from app.modules.catalog.domain.enums import RecipeSort
 from app.modules.catalog.routes.dependencies import get_audit_events, get_idempotent_uow, get_uow
 from app.modules.catalog.routes.schemas.recipes import (
+    RECIPE_CURSORS,
     CreateRecipeRequest,
     FieldChange,
     RecipeLineRequest,
+    RecipeListQuery,
+    RecipePageResponse,
     RecipeResponse,
+    RecipeSummaryResponse,
     UpdateRecipeRequest,
 )
 from app.modules.catalog.service.dto import (
     FieldChangeDTO,
     RecipeChangesDTO,
+    RecipeCursorDTO,
     RecipeDTO,
     RecipeInputDTO,
     RecipeLineInputDTO,
@@ -26,6 +33,7 @@ from app.modules.catalog.service.recipes import (
     create_recipe,
     delete_recipe,
     get_recipe,
+    list_recipes,
     update_recipe,
 )
 from app.modules.identity.routes.dependencies import require_workspace_member
@@ -78,6 +86,46 @@ def _changes(body: UpdateRecipeRequest) -> RecipeChangesDTO:
         if lines is None
         else FieldChangeDTO(old=_lines(lines.old), new=_lines(lines.new)),
         tag_ids=None if tags is None else FieldChangeDTO(old=tuple(tags.old), new=tuple(tags.new)),
+    )
+
+
+def _after(query: RecipeListQuery) -> RecipeCursorDTO | None:
+    if query.cursor is None:
+        return None
+    cursor = decode_cursor(query.cursor, RECIPE_CURSORS[query.sort])
+    return RecipeCursorDTO(key=cursor.k, id=cursor.id)
+
+
+def _next_cursor(cursor: RecipeCursorDTO | None, sort: RecipeSort) -> str | None:
+    if cursor is None:
+        return None
+    return encode_cursor(RECIPE_CURSORS[sort].model_validate({"k": cursor.key, "id": cursor.id}))
+
+
+@router.get(
+    "",
+    response_model=RecipePageResponse,
+    summary="List recipes of a workspace page by page",
+    responses={
+        422: {
+            "description": "Workspace id is not a UUID, a query parameter is unknown or invalid,"
+            " or the cursor is malformed or belongs to another sort (cursor-invalid)"
+        }
+    },
+)
+async def get_recipes(
+    query: Annotated[RecipeListQuery, Query()],
+    access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
+    uow: Annotated[UnitOfWork, Depends(get_uow)],
+) -> RecipePageResponse:
+    page = await list_recipes(
+        access=access, sort=query.sort, after=_after(query), limit=query.limit, uow=uow
+    )
+    return RecipePageResponse(
+        items=[
+            RecipeSummaryResponse.model_validate(item, from_attributes=True) for item in page.items
+        ],
+        next_cursor=_next_cursor(page.next_cursor, query.sort),
     )
 
 

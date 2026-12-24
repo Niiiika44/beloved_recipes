@@ -9,6 +9,8 @@ from sqlalchemy import (
     SmallInteger,
     String,
     UniqueConstraint,
+    func,
+    literal_column,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -87,14 +89,25 @@ class Recipe(IdMixin, TimestampMixin, Base):
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("workspaces.id", ondelete="CASCADE"),
-        index=True,
     )
-    title: Mapped[str]
+    title: Mapped[str] = mapped_column(String(collation="ru-x-icu"))
     instructions: Mapped[str]
     active_time_minutes: Mapped[int | None] = mapped_column(SmallInteger)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
+
+    __table_args__ = (
+        Index("recipes_workspace_id_created_at_id_idx", "workspace_id", "created_at", "id"),
+        Index("recipes_workspace_id_title_id_idx", "workspace_id", "title", "id"),
+    )
+
+
+RECIPE_TIME_UNKNOWN = 32767
+RECIPE_TIME_KEY = func.coalesce(
+    Recipe.active_time_minutes, literal_column(str(RECIPE_TIME_UNKNOWN))
+)
+Index("recipes_workspace_id_time_key_id_idx", Recipe.workspace_id, RECIPE_TIME_KEY, Recipe.id)
 
 
 class RecipeIngredient(Base):

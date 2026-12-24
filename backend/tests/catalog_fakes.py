@@ -6,14 +6,16 @@ from typing import Self
 from uuid import UUID
 
 from app.core.text import search_key
-from app.modules.catalog.domain.enums import Unit
+from app.modules.catalog.domain.enums import RecipeSort, Unit
 from app.modules.catalog.service.dto import (
     CategoryDTO,
     IngredientDTO,
     IngredientMatchDTO,
+    RecipeCursorDTO,
     RecipeDTO,
     RecipeInputDTO,
     RecipeLineDTO,
+    RecipeSummaryDTO,
     TagDTO,
     TagUsageDTO,
 )
@@ -153,6 +155,14 @@ class FakeRecipes:
         self.ingredients = ingredients
         self.stored: dict[UUID, tuple[UUID, RecipeDTO]] = {}
         self.replaced: list[UUID] = []
+        self.summaries: list[RecipeSummaryDTO] = []
+        self.asked: list[tuple[UUID, RecipeSort, RecipeCursorDTO | None, int]] = []
+
+    async def list_page(
+        self, workspace_id: UUID, sort: RecipeSort, after: RecipeCursorDTO | None, limit: int
+    ) -> list[RecipeSummaryDTO]:
+        self.asked.append((workspace_id, sort, after, limit))
+        return self.summaries[:limit]
 
     async def count(self, workspace_id: UUID) -> int:
         return sum(1 for owner, _ in self.stored.values() if owner == workspace_id)

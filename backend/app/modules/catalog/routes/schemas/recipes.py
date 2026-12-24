@@ -1,9 +1,13 @@
+from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from app.modules.catalog.domain.enums import Unit
+from app.api.pagination import CURSOR_MAX_LENGTH, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX
+from app.modules.catalog.domain.enums import RecipeSort, Unit
+from app.modules.catalog.domain.recipes import ACTIVE_TIME_MAX_MINUTES, RECIPE_TITLE_MAX_LENGTH
 from app.modules.catalog.routes.schemas.ingredients import IngredientResponse
 
 
@@ -81,3 +85,64 @@ class RecipeResponse(BaseModel):
     )
     ingredients: list[RecipeLineResponse] = Field(..., description="Lines in their order")
     tag_ids: list[UUID] = Field(..., description="Tags of the recipe; names are in the tag list")
+
+
+class RecipeListQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sort: RecipeSort = Field(
+        RecipeSort.NEWEST,
+        description="newest first, by title, or by active time with unknown time last",
+    )
+    limit: int = Field(PAGE_LIMIT_DEFAULT, ge=1, le=PAGE_LIMIT_MAX, description="Recipes per page")
+    cursor: str | None = Field(
+        None,
+        max_length=CURSOR_MAX_LENGTH,
+        description="next_cursor of the previous page with the same sort; omit for the first page",
+    )
+
+
+class RecipeSummaryResponse(BaseModel):
+    id: UUID = Field(..., description="Unique recipe identifier")
+    title: str = Field(..., description="Recipe title")
+    active_time_minutes: int | None = Field(
+        ..., description="Active cooking time in minutes; null if unknown"
+    )
+    tag_ids: list[UUID] = Field(..., description="Tags of the recipe; names are in the tag list")
+
+
+class RecipePageResponse(BaseModel):
+    items: list[RecipeSummaryResponse] = Field(..., description="Recipes in the requested order")
+    next_cursor: str | None = Field(
+        ..., description="Pass as cursor to get the next page; null on the last one"
+    )
+
+
+class _RecipeCursor(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: UUID
+
+
+class NewestCursor(_RecipeCursor):
+    s: Literal["newest"] = "newest"
+    k: AwareDatetime = Field(
+        ge=datetime(1970, 1, 1, tzinfo=UTC), lt=datetime(9999, 1, 1, tzinfo=UTC)
+    )
+
+
+class TitleCursor(_RecipeCursor):
+    s: Literal["title"] = "title"
+    k: str = Field(max_length=RECIPE_TITLE_MAX_LENGTH, pattern=r"^[^\x00]*$")
+
+
+class ActiveTimeCursor(_RecipeCursor):
+    s: Literal["active_time"] = "active_time"
+    k: int | None = Field(ge=1, le=ACTIVE_TIME_MAX_MINUTES)
+
+
+RECIPE_CURSORS: dict[RecipeSort, type[NewestCursor | TitleCursor | ActiveTimeCursor]] = {
+    RecipeSort.NEWEST: NewestCursor,
+    RecipeSort.TITLE: TitleCursor,
+    RecipeSort.ACTIVE_TIME: ActiveTimeCursor,
+}

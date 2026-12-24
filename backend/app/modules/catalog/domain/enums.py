@@ -20,6 +20,12 @@ class Dimension(StrEnum):
     UNMEASURED = "unmeasured"
 
 
+class RecipeSort(StrEnum):
+    NEWEST = "newest"
+    TITLE = "title"
+    ACTIVE_TIME = "active_time"
+
+
 class MatchRank(IntEnum):
     EXACT = 0
     NAME_START = 1

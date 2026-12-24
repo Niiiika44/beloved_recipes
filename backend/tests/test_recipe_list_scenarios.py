@@ -1,0 +1,79 @@
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from catalog_fakes import FakeCatalogUnitOfWork, FakeIngredients, FakeRecipes
+
+from app.modules.catalog.domain.enums import RecipeSort
+from app.modules.catalog.service.dto import RecipeCursorDTO, RecipePageDTO, RecipeSummaryDTO
+from app.modules.catalog.service.recipes import list_recipes
+from app.modules.identity.domain.enums import WorkspaceRole
+from app.modules.identity.service.dto import WorkspaceAccessDTO
+
+ACCESS = WorkspaceAccessDTO(
+    workspace_id=uuid.uuid7(), user_id=uuid.uuid7(), role=WorkspaceRole.MEMBER
+)
+START = datetime(2026, 12, 24, tzinfo=UTC)
+
+
+def _summaries(count: int) -> list[RecipeSummaryDTO]:
+    return [
+        RecipeSummaryDTO(
+            id=uuid.uuid7(),
+            title=f"Рецепт {number}",
+            active_time_minutes=number + 1,
+            tag_ids=(),
+            created_at=START - timedelta(minutes=number),
+        )
+        for number in range(count)
+    ]
+
+
+async def _list(
+    recipes: FakeRecipes,
+    sort: RecipeSort = RecipeSort.NEWEST,
+    after: RecipeCursorDTO | None = None,
+    limit: int = 2,
+) -> RecipePageDTO:
+    uow = FakeCatalogUnitOfWork(recipes.ingredients, recipes=recipes)
+    return await list_recipes(ACCESS, sort, after, limit, uow)
+
+
+@pytest.fixture
+def recipes() -> FakeRecipes:
+    return FakeRecipes(FakeIngredients())
+
+
+@pytest.mark.parametrize("count", [0, 1, 2])
+async def test_page_that_holds_everything_has_no_next_one(recipes: FakeRecipes, count: int) -> None:
+    recipes.summaries = _summaries(count)
+
+    page = await _list(recipes)
+
+    assert page == RecipePageDTO(items=tuple(recipes.summaries), next_cursor=None)
+
+
+@pytest.mark.parametrize("sort", list(RecipeSort))
+async def test_next_page_starts_after_the_last_shown_recipe(
+    recipes: FakeRecipes, sort: RecipeSort
+) -> None:
+    recipes.summaries = _summaries(3)
+    last = recipes.summaries[1]
+    keys: dict[RecipeSort, datetime | str | int | None] = {
+        RecipeSort.NEWEST: last.created_at,
+        RecipeSort.TITLE: last.title,
+        RecipeSort.ACTIVE_TIME: last.active_time_minutes,
+    }
+
+    page = await _list(recipes, sort)
+
+    assert page.items == tuple(recipes.summaries[:2])
+    assert page.next_cursor == RecipeCursorDTO(key=keys[sort], id=last.id)
+
+
+async def test_page_is_asked_for_the_workspace_sort_and_cursor(recipes: FakeRecipes) -> None:
+    after = RecipeCursorDTO(key="Борщ", id=uuid.uuid7())
+
+    await _list(recipes, RecipeSort.TITLE, after, limit=5)
+
+    assert recipes.asked == [(ACCESS.workspace_id, RecipeSort.TITLE, after, 6)]

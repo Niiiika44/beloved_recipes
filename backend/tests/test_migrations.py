@@ -55,6 +55,7 @@ REVISION_BEFORE_CATALOG = "0010"
 REVISION_BEFORE_SEED = "0011"
 REVISION_BEFORE_RECIPES = "0012"
 REVISION_BEFORE_TAGS = "0013"
+REVISION_BEFORE_RECIPE_INDEXES = "0014"
 SEED_SNAPSHOT = ALEMBIC_DIR / "versions" / "data" / "0012_ingredients.json"
 PASSWORD_HASH = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo"
 
@@ -2063,3 +2064,56 @@ async def test_downgrade_before_tags_keeps_the_recipes() -> None:
         kept = await connection.scalar(text("SELECT count(*) FROM recipes"))
     assert not {"tags", "recipe_tags"} & tables
     assert kept == 1
+
+
+async def _recipe_indexes() -> dict[str, str]:
+    async with get_engine().connect() as connection:
+        rows = await connection.execute(
+            text("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'recipes'")
+        )
+        return {row[0]: row[1].partition(" USING ")[2] for row in rows}
+
+
+async def _title_collation() -> str | None:
+    async with get_engine().connect() as connection:
+        collation: str | None = await connection.scalar(
+            text(
+                "SELECT collation_name FROM information_schema.columns"
+                " WHERE table_name = 'recipes' AND column_name = 'title'"
+            )
+        )
+    return collation
+
+
+async def test_every_recipe_sort_has_its_index_and_titles_a_russian_collation() -> None:
+    assert await _recipe_indexes() == {
+        "recipes_pkey": "btree (id)",
+        "recipes_created_by_idx": "btree (created_by)",
+        "recipes_workspace_id_created_at_id_idx": "btree (workspace_id, created_at, id)",
+        "recipes_workspace_id_title_id_idx": "btree (workspace_id, title, id)",
+        "recipes_workspace_id_time_key_id_idx": (
+            "btree (workspace_id, COALESCE((active_time_minutes)::integer, 32767), id)"
+        ),
+    }
+    assert await _title_collation() == "ru-x-icu"
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_recipe_indexes_go_down_and_up_with_recipes_in_place() -> None:
+    async with get_engine().begin() as connection:
+        await _new_recipe(connection, await _new_workspace(connection))
+
+    await _migrate(command.downgrade, REVISION_BEFORE_RECIPE_INDEXES)
+    before = await _recipe_indexes()
+    collation_before = await _title_collation()
+    await _migrate(command.upgrade, "head")
+
+    assert before == {
+        "recipes_pkey": "btree (id)",
+        "recipes_created_by_idx": "btree (created_by)",
+        "recipes_workspace_id_idx": "btree (workspace_id)",
+    }
+    assert collation_before is None
+    assert await _title_collation() == "ru-x-icu"
+    async with get_engine().connect() as connection:
+        assert await connection.scalar(text("SELECT count(*) FROM recipes")) == 1

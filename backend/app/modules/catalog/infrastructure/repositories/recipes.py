@@ -1,10 +1,15 @@
+from collections import defaultdict
+from collections.abc import Collection
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Row, delete, func, insert, select, update
+from sqlalchemy import ColumnElement, Row, delete, func, insert, literal, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.catalog.domain.enums import RecipeSort
 from app.modules.catalog.infrastructure.models import (
+    RECIPE_TIME_KEY,
+    RECIPE_TIME_UNKNOWN,
     Ingredient,
     Recipe,
     RecipeIngredient,
@@ -12,10 +17,18 @@ from app.modules.catalog.infrastructure.models import (
 )
 from app.modules.catalog.service.dto import (
     IngredientDTO,
+    RecipeCursorDTO,
     RecipeDTO,
     RecipeInputDTO,
     RecipeLineDTO,
+    RecipeSummaryDTO,
 )
+
+SORT_KEYS: dict[RecipeSort, ColumnElement[Any]] = {
+    RecipeSort.NEWEST: Recipe.created_at.expression,
+    RecipeSort.TITLE: Recipe.title.expression,
+    RecipeSort.ACTIVE_TIME: RECIPE_TIME_KEY,
+}
 
 
 class SqlRecipeRepository:
@@ -62,6 +75,48 @@ class SqlRecipeRepository:
         )
         result = await self._session.execute(query)
         return tuple(result.scalars())
+
+    async def _tags_by_recipe(self, recipe_ids: Collection[UUID]) -> dict[UUID, tuple[UUID, ...]]:
+        query = (
+            select(RecipeTag.recipe_id, RecipeTag.tag_id)
+            .where(RecipeTag.recipe_id.in_(recipe_ids))
+            .order_by(RecipeTag.tag_id)
+        )
+        tags: defaultdict[UUID, list[UUID]] = defaultdict(list)
+        for row in await self._session.execute(query):
+            tags[row.recipe_id].append(row.tag_id)
+        return {recipe_id: tuple(tag_ids) for recipe_id, tag_ids in tags.items()}
+
+    async def list_page(
+        self, workspace_id: UUID, sort: RecipeSort, after: RecipeCursorDTO | None, limit: int
+    ) -> list[RecipeSummaryDTO]:
+        key = SORT_KEYS[sort]
+        descending = sort is RecipeSort.NEWEST
+        query = select(
+            Recipe.id, Recipe.title, Recipe.active_time_minutes, Recipe.created_at
+        ).where(Recipe.workspace_id == workspace_id)
+        if after is not None:
+            place = tuple_(key, Recipe.id)
+            last = tuple_(
+                literal(RECIPE_TIME_UNKNOWN if after.key is None else after.key),
+                literal(after.id),
+            )
+            query = query.where(place < last if descending else place > last)
+        order = (key.desc(), Recipe.id.desc()) if descending else (key, Recipe.id)
+        rows = (await self._session.execute(query.order_by(*order).limit(limit))).all()
+        if not rows:
+            return []
+        tags = await self._tags_by_recipe([row.id for row in rows])
+        return [
+            RecipeSummaryDTO(
+                id=row.id,
+                title=row.title,
+                active_time_minutes=row.active_time_minutes,
+                tag_ids=tags.get(row.id, ()),
+                created_at=row.created_at,
+            )
+            for row in rows
+        ]
 
     async def count(self, workspace_id: UUID) -> int:
         query = select(func.count()).select_from(Recipe).where(Recipe.workspace_id == workspace_id)
