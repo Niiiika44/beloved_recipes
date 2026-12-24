@@ -133,8 +133,8 @@ class DatabaseSection(_Section):
     password: SecretStr
     name: str
 
-    pool_size: int = 5
-    max_overflow: int = 10
+    pool_size: int = 15
+    max_overflow: int = 0
     pool_recycle_seconds: int = 1800
     statement_timeout_ms: int = 5_000
     idle_in_transaction_timeout_ms: int = 10_000
