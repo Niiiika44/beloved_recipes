@@ -18,6 +18,7 @@ SECTIONS = (
     "GOOGLE",
     "MAIL",
     "MAIL_WORKER",
+    "STORAGE",
 )
 
 REQUIRED_ENV = {
@@ -38,6 +39,7 @@ PROD_ENV = {
     "APP__PUBLIC_BASE_URL": "https://recipes.ru",
     "MAIL__TLS": "tls",
     "MAIL__SENDER_ADDRESS": "no-reply@recipes.ru",
+    "STORAGE__PUBLIC_ENDPOINT_URL": "https://files.recipes.ru",
 }
 
 TRICKY_PASSWORD = "p@ss/wo rd#1:2?3"
@@ -110,7 +112,7 @@ def test_typo_inside_known_section_is_rejected(tmp_path: Path) -> None:
 def test_infrastructure_keys_are_ignored(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     lines = [f"{key}={value}" for key, value in REQUIRED_ENV.items()]
-    lines += ["NEO4J_PASSWORD=whatever", "MINIO_PORT=9002", "KAFKA_PORT=29092"]
+    lines += ["NEO4J_PASSWORD=whatever", "STORAGE_PORT=8333", "KAFKA_PORT=29092"]
     env_file.write_text("\n".join(lines), encoding="utf-8")
 
     settings = Settings(_env_file=env_file)
@@ -662,3 +664,55 @@ def test_non_positive_login_state_timeout_is_rejected(
 def test_typo_inside_login_state_section_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValidationError):
         _build(monkeypatch, LOGIN_STATE__OPERATION_TIMEOUT="0.5")
+
+
+def test_storage_defaults_suit_local_development(monkeypatch: pytest.MonkeyPatch) -> None:
+    storage = _build(monkeypatch).storage
+
+    assert storage.endpoint_url == "http://127.0.0.1:8333"
+    assert storage.public_endpoint_url == "http://localhost:8333"
+    assert storage.bucket == "recipes"
+    assert (storage.connect_timeout_seconds, storage.read_timeout_seconds) == (2.0, 10.0)
+
+
+def test_storage_credentials_are_returned_as_a_pair(monkeypatch: pytest.MonkeyPatch) -> None:
+    storage = _build(
+        monkeypatch, STORAGE__API_ACCESS_KEY="access", STORAGE__API_SECRET_KEY="hidden-value"
+    ).storage
+
+    access_key, secret_key = storage.require_api_credentials()
+
+    assert (access_key, secret_key.get_secret_value()) == ("access", "hidden-value")
+    assert "hidden-value" not in repr(storage)
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        {},
+        {"STORAGE__API_ACCESS_KEY": "access"},
+        {"STORAGE__API_SECRET_KEY": "secret"},
+        {"STORAGE__API_ACCESS_KEY": "access", "STORAGE__API_SECRET_KEY": ""},
+    ],
+)
+def test_incomplete_storage_credentials_are_reported_by_name(
+    monkeypatch: pytest.MonkeyPatch, given: dict[str, str]
+) -> None:
+    storage = _build(monkeypatch, **given).storage
+
+    with pytest.raises(ValueError, match=r"STORAGE__API_ACCESS_KEY.*STORAGE__API_SECRET_KEY"):
+        storage.require_api_credentials()
+
+
+@pytest.mark.parametrize("name", ["STORAGE__ENDPOINT_URL", "STORAGE__PUBLIC_ENDPOINT_URL"])
+def test_storage_address_must_be_an_origin(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    with pytest.raises(ValidationError, match=name):
+        _build(monkeypatch, **{name: "http://localhost:8333/recipes"})
+
+
+def test_prod_rejects_plain_http_public_storage(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValidationError, match="STORAGE__PUBLIC_ENDPOINT_URL"):
+        _build(
+            monkeypatch,
+            **(PROD_ENV | {"STORAGE__PUBLIC_ENDPOINT_URL": "http://files.recipes.ru"}),
+        )

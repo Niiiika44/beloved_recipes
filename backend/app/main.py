@@ -1,5 +1,5 @@
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 import httpx
 import structlog
@@ -16,6 +16,7 @@ from app.core.db import dispose_engine, get_session_factory
 from app.core.logging import configure_logging
 from app.core.middleware import request_context
 from app.core.redis import close_redis, get_redis
+from app.core.storage import open_storage_client
 from app.modules.catalog.routes.router import router as catalog_router
 from app.modules.identity.infrastructure.argon2_password_hasher import Argon2PasswordHasher
 from app.modules.identity.infrastructure.google_oidc_provider import (
@@ -31,10 +32,19 @@ logger = structlog.get_logger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     configure_logging()
+    settings = get_settings()
+    storage = settings.storage
+    access_key, secret_key = storage.require_api_credentials()
+    storage_clients = AsyncExitStack[bool | None]()
+    app.state.storage_client = await storage_clients.enter_async_context(
+        open_storage_client(storage, storage.endpoint_url, access_key, secret_key)
+    )
+    app.state.storage_signing_client = await storage_clients.enter_async_context(
+        open_storage_client(storage, storage.public_endpoint_url, access_key, secret_key)
+    )
     get_session_factory()
     get_redis()
     app.state.password_hasher = Argon2PasswordHasher()
-    settings = get_settings()
     google_http = httpx.AsyncClient(timeout=GOOGLE_TIMEOUT_SECONDS)
     app.state.oidc_provider = GoogleOidcProvider(
         client_id=settings.google.client_id,
@@ -58,6 +68,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             await google_http.aclose()
         except Exception as exc:
             logger.warning("app.google_http_close_unavailable", error=str(exc))
+        try:
+            await storage_clients.aclose()
+        except Exception as exc:
+            logger.warning("app.storage_close_unavailable", error=str(exc))
 
 
 def create_app() -> FastAPI:

@@ -24,6 +24,8 @@ ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 
 os.environ.setdefault("GOOGLE__CLIENT_ID", "test-client-id.apps.googleusercontent.com")
 os.environ.setdefault("GOOGLE__CLIENT_SECRET", "test-google-client-secret")
+os.environ.setdefault("STORAGE__API_ACCESS_KEY", "test-storage-access-key")
+os.environ.setdefault("STORAGE__API_SECRET_KEY", "test-storage-secret-key")
 
 
 def _override_env(overrides: Mapping[str, str]) -> Iterator[None]:

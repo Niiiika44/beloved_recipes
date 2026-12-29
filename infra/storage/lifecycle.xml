@@ -1,0 +1,8 @@
+<LifecycleConfiguration>
+  <Rule>
+    <ID>expire-uploads</ID>
+    <Status>Enabled</Status>
+    <Filter><Prefix>uploads/</Prefix></Filter>
+    <Expiration><Days>1</Days></Expiration>
+  </Rule>
+</LifecycleConfiguration>

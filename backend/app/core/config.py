@@ -31,6 +31,13 @@ def _is_reserved_example_domain(address: str) -> bool:
     )
 
 
+def _as_origin(value: str, variable: str) -> str:
+    url = HttpUrl(value)
+    if url.path not in (None, "/") or url.query or url.fragment or url.username or url.password:
+        raise ValueError(f"{variable} must be an origin: scheme://host[:port]")
+    return str(url).rstrip("/")
+
+
 class _Section(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, validate_default=True)
 
@@ -44,10 +51,7 @@ class AppSection(_Section):
     @field_validator("public_base_url")
     @classmethod
     def _origin_only(cls, value: str) -> str:
-        url = HttpUrl(value)
-        if url.path not in (None, "/") or url.query or url.fragment or url.username or url.password:
-            raise ValueError("APP__PUBLIC_BASE_URL must be an origin: scheme://host[:port]")
-        return str(url).rstrip("/")
+        return _as_origin(value, "APP__PUBLIC_BASE_URL")
 
     @property
     def is_prod(self) -> bool:
@@ -163,6 +167,34 @@ class RedisSection(_Section):
         return f"redis://:{password}@{self.host}:{self.port}/{self.db}"
 
 
+class StorageSection(_Section):
+    endpoint_url: str = "http://127.0.0.1:8333"
+    public_endpoint_url: str = "http://localhost:8333"
+    region: str = Field("us-east-1", min_length=1)
+    bucket: str = Field("recipes", min_length=1)
+    api_access_key: str | None = Field(None, min_length=1)
+    api_secret_key: SecretStr | None = Field(None, min_length=1)
+    connect_timeout_seconds: float = Field(2.0, gt=0)
+    read_timeout_seconds: float = Field(10.0, gt=0)
+
+    @field_validator("endpoint_url")
+    @classmethod
+    def _validate_endpoint_url(cls, value: str) -> str:
+        return _as_origin(value, "STORAGE__ENDPOINT_URL")
+
+    @field_validator("public_endpoint_url")
+    @classmethod
+    def _validate_public_endpoint_url(cls, value: str) -> str:
+        return _as_origin(value, "STORAGE__PUBLIC_ENDPOINT_URL")
+
+    def require_api_credentials(self) -> tuple[str, SecretStr]:
+        if self.api_access_key is None or self.api_secret_key is None:
+            raise ValueError(
+                "STORAGE__API_ACCESS_KEY and STORAGE__API_SECRET_KEY are required to start the API"
+            )
+        return self.api_access_key, self.api_secret_key
+
+
 class SecuritySection(_Section):
     secret_key: SecretStr
 
@@ -186,6 +218,7 @@ class Settings(BaseSettings):
     token: TokenSection = Field(default_factory=TokenSection)
     redis: RedisSection
     security: SecuritySection
+    storage: StorageSection = Field(default_factory=StorageSection)
     google: GoogleSection
     mail: MailSection = Field(default_factory=MailSection)
     mail_worker: MailWorkerSection = Field(default_factory=MailWorkerSection)
@@ -197,6 +230,8 @@ class Settings(BaseSettings):
 
         if not self.app.public_base_url.startswith("https://"):
             raise ValueError("APP__PUBLIC_BASE_URL should start with `https://`")
+        if not self.storage.public_endpoint_url.startswith("https://"):
+            raise ValueError("STORAGE__PUBLIC_ENDPOINT_URL should start with `https://`")
         secret_key = self.security.secret_key.get_secret_value()
         if len(secret_key) < MIN_PROD_SECRET_KEY_LENGTH:
             raise ValueError(

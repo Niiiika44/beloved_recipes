@@ -24,8 +24,11 @@ SERVICE_FORBIDDEN = (
     "pydantic_settings",
     "redis",
     "httpx",
+    "aiobotocore",
+    "botocore",
     "app.core.db",
     "app.core.redis",
+    "app.core.storage",
 )
 INFRASTRUCTURE_FORBIDDEN = ("fastapi", "starlette")
 DOMAIN_ALLOWED_CORE = ("app.core.exceptions", "app.core.limits", "app.core.text")

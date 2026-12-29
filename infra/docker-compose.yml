@@ -46,26 +46,58 @@ services:
       start_period: 10s
       start_interval: 1s
 
-  minio:
-    image: minio/minio:RELEASE.2025-09-07T16-13-09Z@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
+  storage:
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
     restart: unless-stopped
     logging: *default-logging
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY:?err}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?err}
+    command:
+      - mini
+      - -dir=/data
+      - -ip=storage
+      - -ip.bind=0.0.0.0
+      - -bucket=${STORAGE__BUCKET:?err}
+      - -s3.config=/etc/seaweedfs/s3.json
+      - -s3.allowedOrigins=${APP__PUBLIC_BASE_URL:?err}
+      - -s3.autoCreateBucket=false
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+      - -webdav=false
+      - -mq.broker=false
+      - -admin.ui=false
+    configs:
+      - source: storage_identities
+        target: /etc/seaweedfs/s3.json
     ports:
-      - "127.0.0.1:${MINIO_PORT:?err}:9000"
-      - "127.0.0.1:${MINIO_CONSOLE_PORT:?err}:9001"
+      - "127.0.0.1:${STORAGE_PORT:?err}:8333"
     volumes:
-      - minio_data:/data
+      - storage_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "mc ready local"]
-      interval: 15s
-      timeout: 5s
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8333/healthz > /dev/null && curl -fsS -m 2 'http://127.0.0.1:9333/dir/assign?collection=${STORAGE__BUCKET:?err}' | grep -q fid"]
+      interval: 10s
+      timeout: 3s
       retries: 3
-      start_period: 20s
+      start_period: 60s
       start_interval: 1s
+
+  storage-init:
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
+    logging: *default-logging
+    depends_on:
+      storage:
+        condition: service_healthy
+    environment:
+      ACCESS_KEY: ${STORAGE_ROOT_ACCESS_KEY:?err}
+      SECRET_KEY: ${STORAGE_ROOT_SECRET_KEY:?err}
+      BUCKET: ${STORAGE__BUCKET:?err}
+    volumes:
+      - ./storage/lifecycle.xml:/lifecycle.xml:ro
+    entrypoint: ["sh", "-ec"]
+    command:
+      - >-
+        curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --max-time 5
+        --aws-sigv4 aws:amz:us-east-1:s3 --user "$$ACCESS_KEY:$$SECRET_KEY"
+        -X PUT --data-binary @/lifecycle.xml
+        "http://storage:8333/$$BUCKET?lifecycle="
 
   neo4j:
     image: neo4j:5-community-ubi10@sha256:e94e5440ea760e2f96457fa90224c26771d4d0c5cd65bf9e1da6aa812db2f776
@@ -137,10 +169,22 @@ services:
       start_period: 10s
       start_interval: 1s
 
+configs:
+  storage_identities:
+    content: |
+      {"identities": [
+        {"name": "root",
+         "credentials": [{"accessKey": "${STORAGE_ROOT_ACCESS_KEY:?err}", "secretKey": "${STORAGE_ROOT_SECRET_KEY:?err}"}],
+         "actions": ["Admin", "Read", "Write", "List", "Tagging"]},
+        {"name": "api",
+         "credentials": [{"accessKey": "${STORAGE__API_ACCESS_KEY:?err}", "secretKey": "${STORAGE__API_SECRET_KEY:?err}"}],
+         "actions": ["Read:${STORAGE__BUCKET}/uploads/*", "Write:${STORAGE__BUCKET}/uploads/*", "Read:${STORAGE__BUCKET}/images/*", "List:${STORAGE__BUCKET}"]}
+      ]}
+
 volumes:
   postgres_data:
   redis_data:
-  minio_data:
+  storage_data:
   neo4j_data:
   neo4j_logs:
   neo4j_import:
