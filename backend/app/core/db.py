@@ -22,6 +22,7 @@ def get_engine() -> AsyncEngine:
     return create_async_engine(
         settings.db.dsn,
         echo=False,
+        hide_parameters=True,
         pool_size=settings.db.pool_size,
         max_overflow=settings.db.max_overflow,
         pool_recycle=settings.db.pool_recycle_seconds,

@@ -224,6 +224,7 @@ class Settings(BaseSettings):
         case_sensitive=False,
         frozen=True,
         env_ignore_empty=True,
+        hide_input_in_errors=True,
     )
 
     app: AppSection = Field(default_factory=AppSection)

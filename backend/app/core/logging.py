@@ -7,6 +7,7 @@ from structlog.processors import JSONRenderer
 from structlog.typing import Processor
 
 from app.core.config import get_settings
+from app.core.exception_rendering import render_exc_info
 
 
 def get_renderer(app_env: str) -> JSONRenderer | ConsoleRenderer:
@@ -23,7 +24,7 @@ def configure_logging() -> None:
         structlog.processors.add_log_level,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         structlog.processors.StackInfoRenderer(),
-        structlog.processors.format_exc_info,
+        structlog.processors.ExceptionRenderer(render_exc_info),
     ]
 
     structlog.configure(
@@ -57,6 +58,8 @@ def configure_logging() -> None:
             "uvicorn": {"handlers": [], "propagate": True},
             "uvicorn.error": {"handlers": [], "propagate": True},
             "uvicorn.access": {"handlers": [], "propagate": False},
+            "httpx": {"level": "WARNING"},
+            "httpcore": {"level": "WARNING"},
         },
     }
 

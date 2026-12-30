@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import MetaData, inspect, select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.pool import QueuePool
@@ -118,6 +119,18 @@ async def test_pool_is_configured_from_settings() -> None:
 
     assert pool.size() == settings.db.pool_size
     assert pool._max_overflow == settings.db.max_overflow
+
+
+async def test_parameters_are_hidden_in_error_text() -> None:
+    async with get_engine().connect() as connection:
+        with pytest.raises(DBAPIError) as caught:
+            await connection.execute(
+                text("SELECT CAST(:email AS text), 1 / CAST(:zero AS integer)"),
+                {"email": "cook@secret.example", "zero": 0},
+            )
+
+    assert "division by zero" in str(caught.value)
+    assert "cook@secret.example" not in str(caught.value)
 
 
 async def test_uncommitted_changes_are_invisible_elsewhere(session: AsyncSession) -> None:

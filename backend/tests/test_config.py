@@ -72,6 +72,34 @@ def test_missing_required_values_are_reported_together(
     assert reported == {"db", "redis", "security", "google"}
 
 
+@pytest.mark.parametrize(
+    "broken", [{"DB__PORT": "not-a-port"}, {"APP__ENV": "prod"}], ids=["field", "whole settings"]
+)
+def test_validation_error_does_not_print_values(
+    monkeypatch: pytest.MonkeyPatch, broken: dict[str, str]
+) -> None:
+    with pytest.raises(ValidationError) as caught:
+        _build(monkeypatch, **broken)
+
+    message = str(caught.value)
+    assert "input_value" not in message
+    assert "secret" not in message.replace("SECRET", "")
+
+
+def test_missing_field_error_does_not_print_its_neighbours(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for key, value in (REQUIRED_ENV | {"DB__PASSWORD": "hunter2"}).items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.delenv("DB__USER")
+
+    with pytest.raises(ValidationError) as caught:
+        Settings(_env_file=None)
+
+    assert "db.user" in str(caught.value)
+    assert "nter2" not in str(caught.value)
+
+
 def test_defaults_apply_to_optional_values(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = _build(monkeypatch)
 

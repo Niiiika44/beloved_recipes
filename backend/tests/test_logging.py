@@ -3,13 +3,16 @@ import logging
 from collections.abc import Iterator
 from typing import Any
 
+import httpx
 import pytest
 import structlog
+from sqlalchemy.exc import IntegrityError
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 
-UVICORN_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access")
+REROUTED_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access", "httpx", "httpcore")
+EMAIL = "cook@secret.example"
 
 
 @pytest.fixture(autouse=True)
@@ -22,7 +25,7 @@ def _restore_logging() -> Iterator[None]:
             logging.getLogger(name).propagate,
             logging.getLogger(name).level,
         )
-        for name in UVICORN_LOGGERS
+        for name in REROUTED_LOGGERS
     }
 
     yield
@@ -182,6 +185,42 @@ def test_exception_info_is_rendered(
 
     record = _json_lines(capsys.readouterr().out)[0]
     assert "RuntimeError: взрыв" in record["exception"]
+
+
+def _database_error() -> IntegrityError:
+    return IntegrityError("INSERT", {}, Exception(f"Key (email)=({EMAIL}) already exists."))
+
+
+@pytest.mark.parametrize("env", ["ci", "local"])
+def test_database_message_is_hidden_in_own_and_foreign_records(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], env: str
+) -> None:
+    _configure(monkeypatch, APP__ENV=env)
+
+    try:
+        raise _database_error()
+    except IntegrityError as error:
+        structlog.get_logger("t").error("app.request_error", exc_info=error)
+        logging.getLogger("uvicorn.error").exception("Exception in ASGI application")
+
+    out = capsys.readouterr().out
+    assert EMAIL not in out
+    assert out.count("sqlalchemy.exc.IntegrityError: <message hidden>") == 2
+
+
+async def test_addresses_of_outgoing_requests_are_not_logged(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure(monkeypatch, APP__ENV="ci", APP__LOG_LEVEL="DEBUG")
+    transport = httpx.MockTransport(lambda _: httpx.Response(200))
+
+    async with httpx.AsyncClient(transport=transport) as client:
+        await client.get("https://api.pwnedpasswords.com/range/ABCDE")
+    logging.getLogger("httpcore.http11").debug("send_request_headers")
+    logging.getLogger("httpx").warning("still visible")
+
+    records = _json_lines(capsys.readouterr().out)
+    assert [record["event"] for record in records] == ["still visible"]
 
 
 def test_renderer_follows_env_after_reconfiguration(
