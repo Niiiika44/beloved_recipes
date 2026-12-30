@@ -8,7 +8,7 @@ import structlog
 
 from app.core import idempotency_store
 from app.core.config import Settings, get_settings
-from app.core.db import dispose_engine, get_session_factory
+from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.core.idempotency import IDEMPOTENCY_PURGE_BATCH
 from app.core.logging import configure_logging
 from app.core.metrics import start_metrics_server
@@ -83,7 +83,7 @@ async def run() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
 
-    stop_metrics = start_metrics_server(settings.metrics, settings.metrics.worker_port)
+    stop_metrics = start_metrics_server(settings, settings.metrics.worker_port, get_engine())
     logger.info("worker.started")
     last_cleanup: float | None = None
     try:

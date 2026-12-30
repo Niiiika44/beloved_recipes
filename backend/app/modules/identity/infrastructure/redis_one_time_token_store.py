@@ -1,17 +1,14 @@
-import asyncio
 import json
 import re
 import secrets
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager
 from datetime import timedelta
 from hashlib import sha256
 from uuid import UUID
 
-from redis.asyncio import ConnectionError as RedisConnectionError
 from redis.asyncio import Redis
-from redis.asyncio import TimeoutError as RedisTimeoutError
 
+from app.core.redis import redis_operation
 from app.modules.identity.domain.enums import TokenPurpose
 from app.modules.identity.infrastructure.exceptions import OneTimeTokenStoreUnavailableError
 from app.modules.identity.service.dto import OneTimeTokenDTO
@@ -33,13 +30,13 @@ class RedisOneTimeTokenStore:
     def _calc_key(purpose: str, token: str) -> str:
         return KEY_PREFIX + purpose + ":" + sha256(token.encode()).hexdigest()
 
-    @asynccontextmanager
-    async def _guard(self) -> AsyncGenerator[None]:
-        try:
-            async with asyncio.timeout(self._operation_timeout_seconds):
-                yield
-        except (TimeoutError, RedisTimeoutError, RedisConnectionError) as exc:
-            raise OneTimeTokenStoreUnavailableError("Token store is unavailable") from exc
+    def _guard(self) -> AbstractAsyncContextManager[None]:
+        return redis_operation(
+            "token",
+            self._operation_timeout_seconds,
+            OneTimeTokenStoreUnavailableError,
+            "Token store is unavailable",
+        )
 
     async def issue(
         self, purpose: TokenPurpose, user_id: UUID, credentials_version: int, ttl: timedelta

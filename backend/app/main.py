@@ -12,7 +12,7 @@ from app.api.idempotency_middleware import save_idempotent_response
 from app.api.paths import API_V1_PREFIX, GOOGLE_CALLBACK_PATH
 from app.api.security_headers import security_headers
 from app.core.config import get_settings
-from app.core.db import dispose_engine, get_session_factory
+from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.core.logging import configure_logging
 from app.core.metrics import start_metrics_server
 from app.core.middleware import request_context
@@ -36,7 +36,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     settings = get_settings()
     storage = settings.storage
     access_key, secret_key = storage.require_api_credentials()
-    stop_metrics = start_metrics_server(settings.metrics, settings.metrics.api_port)
+    stop_metrics = start_metrics_server(settings, settings.metrics.api_port, get_engine())
     storage_clients = AsyncExitStack[bool | None]()
     app.state.storage_client = await storage_clients.enter_async_context(
         open_storage_client(storage, storage.endpoint_url, access_key, secret_key)

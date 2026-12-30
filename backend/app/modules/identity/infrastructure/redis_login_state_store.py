@@ -1,16 +1,13 @@
-import asyncio
 import json
 import re
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager
 from dataclasses import asdict
 from datetime import timedelta
 from hashlib import sha256
 
-from redis.asyncio import ConnectionError as RedisConnectionError
 from redis.asyncio import Redis
-from redis.asyncio import TimeoutError as RedisTimeoutError
 
+from app.core.redis import redis_operation
 from app.modules.identity.infrastructure.exceptions import LoginStateStoreUnavailableError
 from app.modules.identity.service.dto import PendingLoginDTO
 
@@ -31,13 +28,13 @@ class RedisLoginStateStore:
     def _calc_key(state: str) -> str:
         return KEY_PREFIX + sha256(state.encode()).hexdigest()
 
-    @asynccontextmanager
-    async def _guard(self) -> AsyncGenerator[None]:
-        try:
-            async with asyncio.timeout(self._operation_timeout_seconds):
-                yield
-        except (TimeoutError, RedisTimeoutError, RedisConnectionError) as exc:
-            raise LoginStateStoreUnavailableError("Login state store is unavailable") from exc
+    def _guard(self) -> AbstractAsyncContextManager[None]:
+        return redis_operation(
+            "login_state",
+            self._operation_timeout_seconds,
+            LoginStateStoreUnavailableError,
+            "Login state store is unavailable",
+        )
 
     async def save(self, state: str, pending: PendingLoginDTO, ttl: timedelta) -> None:
         key = self._calc_key(state)

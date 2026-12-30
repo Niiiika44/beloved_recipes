@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import structlog
 
 from app.core.config import ImageWorkerSection, Settings, StorageSection, get_settings
-from app.core.db import dispose_engine, get_session_factory
+from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.core.hardening import forbid_process_inspection
 from app.core.logging import configure_logging
 from app.core.metrics import start_metrics_server
@@ -143,7 +143,7 @@ async def run() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
 
-    stop_metrics = start_metrics_server(settings.metrics, settings.metrics.images_port)
+    stop_metrics = start_metrics_server(settings, settings.metrics.images_port, get_engine())
     try:
         async with open_storage_client(
             settings.storage, settings.storage.endpoint_url, access_key, secret_key

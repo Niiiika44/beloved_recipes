@@ -1,17 +1,15 @@
-import asyncio
 import json
 import re
 import secrets
-from collections.abc import AsyncGenerator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 from datetime import datetime, timedelta
 from hashlib import sha256
 from uuid import UUID
 
-from redis.asyncio import ConnectionError as RedisConnectionError
 from redis.asyncio import Redis
-from redis.asyncio import TimeoutError as RedisTimeoutError
 
+from app.core.redis import redis_operation
 from app.modules.identity.infrastructure.exceptions import SessionStoreUnavailableError
 from app.modules.identity.service.dto import SessionDTO
 
@@ -38,13 +36,13 @@ class RedisSessionStore:
     def _calc_key(token: str) -> str:
         return KEY_PREFIX + sha256(token.encode()).hexdigest()
 
-    @asynccontextmanager
-    async def _guard(self) -> AsyncGenerator[None]:
-        try:
-            async with asyncio.timeout(self._operation_timeout_seconds):
-                yield
-        except (TimeoutError, RedisTimeoutError, RedisConnectionError) as exc:
-            raise SessionStoreUnavailableError("Session store is unavailable") from exc
+    def _guard(self) -> AbstractAsyncContextManager[None]:
+        return redis_operation(
+            "session",
+            self._operation_timeout_seconds,
+            SessionStoreUnavailableError,
+            "Session store is unavailable",
+        )
 
     async def create(self, user_id: UUID, credentials_version: int) -> str:
         token = secrets.token_urlsafe(32)

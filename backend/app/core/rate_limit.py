@@ -1,13 +1,10 @@
-import asyncio
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager
 
-from redis.asyncio import ConnectionError as RedisConnectionError
 from redis.asyncio import Redis
-from redis.asyncio import TimeoutError as RedisTimeoutError
 
 from app.core.exceptions import DependencyUnavailableError
 from app.core.limits import RateLimit
+from app.core.redis import redis_operation
 
 KEY_PREFIX = "rate_limit:"
 
@@ -25,13 +22,13 @@ class RedisRateLimiter:
         self._client = client
         self._operation_timeout_seconds = operation_timeout_seconds
 
-    @asynccontextmanager
-    async def _guard(self) -> AsyncGenerator[None]:
-        try:
-            async with asyncio.timeout(self._operation_timeout_seconds):
-                yield
-        except (TimeoutError, RedisTimeoutError, RedisConnectionError) as exc:
-            raise RateLimiterUnavailableError("Rate limiter is unavailable") from exc
+    def _guard(self) -> AbstractAsyncContextManager[None]:
+        return redis_operation(
+            "rate_limit",
+            self._operation_timeout_seconds,
+            RateLimiterUnavailableError,
+            "Rate limiter is unavailable",
+        )
 
     async def hit(self, key: str, rule: RateLimit) -> int | None:
         full_key = KEY_PREFIX + key

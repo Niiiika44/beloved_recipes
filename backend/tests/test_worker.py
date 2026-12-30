@@ -162,7 +162,7 @@ async def test_worker_serves_metrics_while_it_runs(
     body = await scrape(metrics_port)
     code, output = await _finish(process, signal.SIGTERM)
 
-    assert "python_info" in body
+    assert "db_pool_connections_max 15.0" in body
     assert code == 0, output
     assert "Traceback" not in output
 

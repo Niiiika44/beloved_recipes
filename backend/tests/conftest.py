@@ -7,7 +7,7 @@ import httpx
 import pytest
 from alembic.config import Config
 from fastapi import FastAPI
-from redis.asyncio import Redis
+from redis.asyncio import BlockingConnectionPool, Redis
 from seaweed import running_storage
 from sqlalchemy import text
 from testcontainers.community.postgres import PostgresContainer
@@ -135,7 +135,10 @@ async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
 
 @pytest.fixture
 async def dead_redis() -> AsyncIterator[Redis]:
-    client = Redis(host="127.0.0.1", port=_free_port(), decode_responses=True)
+    pool = BlockingConnectionPool.from_url(
+        f"redis://127.0.0.1:{_free_port()}", decode_responses=True
+    )
+    client = Redis.from_pool(pool)
 
     yield client
 
