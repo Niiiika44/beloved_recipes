@@ -1,7 +1,7 @@
 import asyncio
 import time
 from collections import Counter
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, Iterator
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -58,7 +58,7 @@ def slow_engines(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 
 
 @asynccontextmanager
-async def _running() -> AsyncIterator[httpx.AsyncClient]:
+async def _running() -> AsyncGenerator[httpx.AsyncClient]:
     application: FastAPI = create_app()
     async with lifespan(application):
         await get_redis().flushdb()

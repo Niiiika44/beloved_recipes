@@ -128,6 +128,9 @@ services:
       GOOGLE__CLIENT_ID: unused
       GOOGLE__CLIENT_SECRET: unused
       METRICS__HOST: 0.0.0.0
+      TRACING__ENABLED: ${TRACING__ENABLED:-false}
+      TRACING__ENDPOINT: http://otel-collector:4318/v1/traces
+      TRACING__SAMPLE_RATIO: ${TRACING__SAMPLE_RATIO:-1.0}
     networks: [images]
     read_only: true
     tmpfs: ["/tmp:size=128m"]

@@ -73,7 +73,8 @@ class MailDeliveryService:
     async def deliver_batch(self) -> int:
         jobs = await self._claim()
         for job in jobs:
-            await self._deliver(job)
+            with self._telemetry.job(job.id, job.purpose):
+                await self._deliver(job)
         return len(jobs)
 
     async def _claim(self) -> list[EmailJobDTO]:

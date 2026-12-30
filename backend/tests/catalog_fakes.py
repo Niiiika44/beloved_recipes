@@ -1,6 +1,7 @@
 import asyncio
 import uuid
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Generator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
@@ -580,8 +581,16 @@ class FakeImageTelemetry:
     def __init__(self) -> None:
         self.attempts: list[tuple[str, str | None]] = []
         self.durations: list[float] = []
+        self.open_job: UUID | None = None
+
+    @contextmanager
+    def job(self, image_id: UUID) -> Generator[None]:
+        self.open_job = image_id
+        yield
+        self.open_job = None
 
     def attempt_finished(self, outcome: ImageOutcome, reason: str | None = None) -> None:
+        assert self.open_job is not None
         self.attempts.append((outcome, reason))
 
     def attempt_took(self, seconds: float) -> None:

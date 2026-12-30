@@ -21,6 +21,7 @@ SECTIONS = (
     "IMAGE_WORKER",
     "STORAGE",
     "METRICS",
+    "TRACING",
 )
 
 REQUIRED_ENV = {
@@ -659,6 +660,31 @@ def test_each_process_has_its_own_local_metrics_port(monkeypatch: pytest.MonkeyP
     assert metrics.enabled is True
     assert metrics.host == "127.0.0.1"
     assert len({metrics.api_port, metrics.worker_port, metrics.images_port}) == 3
+
+
+def test_tracing_is_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    tracing = _build(monkeypatch).tracing
+
+    assert tracing.enabled is False
+    assert tracing.endpoint == "http://127.0.0.1:4318/v1/traces"
+    assert tracing.sample_ratio == 1.0
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    ["http://user:pw@host/v1/traces", "http://host/v1/traces?key=1", "http://host/#x", "nowhere"],
+)
+def test_tracing_endpoint_carries_no_secrets(
+    monkeypatch: pytest.MonkeyPatch, endpoint: str
+) -> None:
+    with pytest.raises(ValidationError):
+        _build(monkeypatch, TRACING__ENDPOINT=endpoint)
+
+
+@pytest.mark.parametrize("ratio", ["-0.1", "1.1"])
+def test_sample_ratio_is_a_share(monkeypatch: pytest.MonkeyPatch, ratio: str) -> None:
+    with pytest.raises(ValidationError):
+        _build(monkeypatch, TRACING__SAMPLE_RATIO=ratio)
 
 
 def test_redis_pool_waits_one_second_by_default(monkeypatch: pytest.MonkeyPatch) -> None:

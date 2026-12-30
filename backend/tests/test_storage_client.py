@@ -1,7 +1,7 @@
 import asyncio
 import socket
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
@@ -168,7 +168,7 @@ async def test_application_closes_both_clients_on_shutdown(monkeypatch: pytest.M
     @asynccontextmanager
     async def recorded(
         settings: StorageSection, endpoint_url: str, access_key: str, secret_key: SecretStr
-    ) -> AsyncIterator[object]:
+    ) -> AsyncGenerator[object]:
         opened.append(endpoint_url)
         yield object()
         closed.append(endpoint_url)

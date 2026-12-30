@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from botocore.exceptions import BotoCoreError, ClientError
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind
 
 from app.core.exceptions import DependencyUnavailableError
 from app.modules.catalog.service.dto import UploadTicketDTO
@@ -32,6 +34,13 @@ def _guard() -> Generator[None]:
         raise StorageUnavailableError("Object storage is unavailable") from exc
 
 
+@contextmanager
+def _operation(name: str) -> Generator[None]:
+    tracer = trace.get_tracer(__name__)
+    with tracer.start_as_current_span(f"storage.{name}", kind=SpanKind.CLIENT), _guard():
+        yield
+
+
 def _is_missing(error: ClientError) -> bool:
     return error.response["ResponseMetadata"]["HTTPStatusCode"] == 404
 
@@ -52,7 +61,7 @@ class S3ObjectStorage:
         return UploadTicketDTO(method="PUT", url=url, headers={})
 
     async def size_of(self, key: str) -> int | None:
-        with _guard():
+        with _operation("size_of"):
             try:
                 found = await self._client.head_object(Bucket=self._bucket, Key=key)
             except ClientError as exc:
@@ -62,7 +71,7 @@ class S3ObjectStorage:
         return found["ContentLength"]
 
     async def download(self, key: str, target: Path, max_bytes: int) -> int | None:
-        with _guard():
+        with _operation("download"):
             async with asyncio.timeout(DOWNLOAD_TIMEOUT_SECONDS):
                 try:
                     found = await self._client.get_object(Bucket=self._bucket, Key=key)
@@ -79,7 +88,7 @@ class S3ObjectStorage:
         return found["ContentLength"]
 
     async def upload_variant(self, key: str, content: bytes) -> None:
-        with _guard():
+        with _operation("upload_variant"):
             await self._client.put_object(
                 Bucket=self._bucket,
                 Key=key,
@@ -92,7 +101,7 @@ class S3ObjectStorage:
         ordered = list(keys)
         for start in range(0, len(ordered), DELETE_KEYS_MAX):
             batch = ordered[start : start + DELETE_KEYS_MAX]
-            with _guard():
+            with _operation("delete"):
                 answer = await self._client.delete_objects(
                     Bucket=self._bucket,
                     Delete={"Objects": [{"Key": key} for key in batch], "Quiet": True},
@@ -116,7 +125,7 @@ class S3ObjectStorage:
                 yield [found["Key"] for found in page.get("Contents", [])]
 
     async def list_folders(self, prefix: str) -> list[str]:
-        with _guard():
+        with _operation("list_folders"):
             pages = self._client.get_paginator("list_objects_v2").paginate(
                 Bucket=self._bucket, Prefix=prefix, Delimiter="/"
             )
@@ -127,6 +136,6 @@ class S3ObjectStorage:
             ]
 
     async def has_files(self, prefix: str) -> bool:
-        with _guard():
+        with _operation("has_files"):
             page = await self._client.list_objects_v2(Bucket=self._bucket, Prefix=prefix, MaxKeys=1)
         return bool(page.get("Contents"))

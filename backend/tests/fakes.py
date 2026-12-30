@@ -1,5 +1,6 @@
 import uuid
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Generator, Iterable, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from types import TracebackType
@@ -935,6 +936,14 @@ class FakeLoginStates:
 class FakeDeliveryTelemetry:
     def __init__(self) -> None:
         self.attempts: list[tuple[EmailPurpose, str]] = []
+        self.open_job: uuid.UUID | None = None
+
+    @contextmanager
+    def job(self, job_id: uuid.UUID, purpose: EmailPurpose) -> Generator[None]:
+        self.open_job = job_id
+        yield
+        self.open_job = None
 
     def attempt_finished(self, purpose: EmailPurpose, outcome: DeliveryOutcome) -> None:
+        assert self.open_job is not None
         self.attempts.append((purpose, outcome))

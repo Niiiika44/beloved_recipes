@@ -18,6 +18,7 @@ from app.core.metrics import start_metrics_server
 from app.core.middleware import request_context
 from app.core.redis import close_redis, get_redis
 from app.core.storage import open_storage_client
+from app.core.tracing import instrument_requests, start_tracing
 from app.modules.catalog.routes.router import router as catalog_router
 from app.modules.identity.infrastructure.argon2_password_hasher import Argon2PasswordHasher
 from app.modules.identity.infrastructure.google_oidc_provider import (
@@ -37,6 +38,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     storage = settings.storage
     access_key, secret_key = storage.require_api_credentials()
     stop_metrics = start_metrics_server(settings, settings.metrics.api_port, get_engine())
+    stop_tracing = start_tracing(settings.tracing, "beloved-recipes-api", get_engine())
     storage_clients = AsyncExitStack[bool | None]()
     app.state.storage_client = await storage_clients.enter_async_context(
         open_storage_client(storage, storage.endpoint_url, access_key, secret_key)
@@ -75,6 +77,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             await storage_clients.aclose()
         except Exception as exc:
             logger.warning("app.storage_close_unavailable", error=str(exc))
+        stop_tracing()
 
 
 def create_app() -> FastAPI:
@@ -96,6 +99,7 @@ def create_app() -> FastAPI:
     app.include_router(health_router)
     api_router.include_router(identity_router)
     api_router.include_router(catalog_router)
+    instrument_requests(app, settings.tracing)
     return app
 
 

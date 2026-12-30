@@ -13,6 +13,7 @@ from app.core.logging import configure_logging
 from app.core.metrics import WORKER_HEARTBEAT, start_metrics_server
 from app.core.queues import QueueStateDTO
 from app.core.storage import open_storage_client
+from app.core.tracing import start_tracing
 from app.modules.catalog.infrastructure.identity_workspace_deletions import (
     IdentityWorkspaceDeletions,
 )
@@ -20,7 +21,9 @@ from app.modules.catalog.infrastructure.image_processing import (
     PROCESS_TIMEOUT_SECONDS,
     VipsImageProcessor,
 )
-from app.modules.catalog.infrastructure.prometheus_image_telemetry import PrometheusImageTelemetry
+from app.modules.catalog.infrastructure.instrumented_image_telemetry import (
+    InstrumentedImageTelemetry,
+)
 from app.modules.catalog.infrastructure.s3_object_storage import (
     DOWNLOAD_TIMEOUT_SECONDS,
     S3ObjectStorage,
@@ -74,7 +77,7 @@ def _build_service(settings: Settings, storage: S3ObjectStorage) -> ImageProcess
         storage=storage,
         processor=VipsImageProcessor(),
         audit=StructlogAuditEvents(),
-        telemetry=PrometheusImageTelemetry(),
+        telemetry=InstrumentedImageTelemetry(),
         batch=settings.image_worker.batch_size,
         lease=timedelta(seconds=settings.image_worker.lease_seconds),
     )
@@ -149,6 +152,7 @@ async def run() -> None:
         loop.add_signal_handler(sig, stop.set)
 
     stop_metrics = start_metrics_server(settings, settings.metrics.images_port, get_engine())
+    stop_tracing = start_tracing(settings.tracing, "beloved-recipes-images", get_engine())
     try:
         async with open_storage_client(
             settings.storage, settings.storage.endpoint_url, access_key, secret_key
@@ -168,6 +172,7 @@ async def run() -> None:
     finally:
         stop_metrics()
         await dispose_engine()
+        stop_tracing()
         logger.info("images.stopped")
 
 

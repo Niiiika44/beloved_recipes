@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 import pytest
 import structlog
+from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags, use_span
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import get_settings
@@ -235,3 +236,36 @@ def test_renderer_follows_env_after_reconfiguration(
 
     records = _json_lines(capsys.readouterr().out)
     assert [record["event"] for record in records] == ["второе"]
+
+
+def _log_inside_a_span(flags: TraceFlags) -> None:
+    context = SpanContext(0xABC, 0xDEF, is_remote=False, trace_flags=flags)
+    with use_span(NonRecordingSpan(context)):
+        structlog.get_logger("t").info("own")
+        logging.getLogger("sqlalchemy.engine").warning("foreign")
+
+
+def test_records_inside_a_trace_name_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure(monkeypatch, APP__ENV="ci")
+
+    _log_inside_a_span(TraceFlags(TraceFlags.SAMPLED))
+
+    records = _json_lines(capsys.readouterr().out)
+    assert [(record["trace_id"], record["span_id"]) for record in records] == [
+        (f"{0xABC:032x}", f"{0xDEF:016x}")
+    ] * 2
+
+
+def test_records_without_a_recorded_trace_name_none(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure(monkeypatch, APP__ENV="ci")
+
+    structlog.get_logger("t").info("outside")
+    _log_inside_a_span(TraceFlags(TraceFlags.DEFAULT))
+
+    records = _json_lines(capsys.readouterr().out)
+    assert len(records) == 3
+    assert all("trace_id" not in record for record in records)

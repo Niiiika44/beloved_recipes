@@ -1,7 +1,7 @@
 import asyncio
 import json
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import AbstractAsyncContextManager, contextmanager
 from typing import TYPE_CHECKING
 
@@ -75,7 +75,7 @@ async def _wait_until_writable(endpoint_url: str) -> None:
 
 
 @contextmanager
-def running_storage() -> Iterator[str]:
+def running_storage() -> Generator[str]:
     container = (
         DockerContainer(IMAGE)
         .with_exposed_ports(8333)

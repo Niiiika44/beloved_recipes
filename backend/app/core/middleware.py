@@ -8,6 +8,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
 from app.core.metrics import HTTP_IN_FLIGHT, observe_http_request
+from app.core.tracing import mark_request
 
 logger = structlog.get_logger(__name__)
 
@@ -25,6 +26,7 @@ async def request_context(request: Request, call_next: RequestResponseEndpoint) 
         request_id = uuid.uuid4().hex
     structlog.contextvars.clear_contextvars()
     structlog.contextvars.bind_contextvars(request_id=request_id)
+    mark_request(request_id)
     start = time.perf_counter()
     status = 500
     HTTP_IN_FLIGHT.inc()

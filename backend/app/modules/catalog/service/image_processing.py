@@ -50,7 +50,8 @@ class ImageProcessingService:
             await self._uow.commit()
         for job in jobs:
             started = time.perf_counter()
-            await self._process(job)
+            with self._telemetry.job(job.id):
+                await self._process(job)
             self._telemetry.attempt_took(time.perf_counter() - started)
         return len(jobs)
 

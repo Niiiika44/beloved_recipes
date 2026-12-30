@@ -13,8 +13,9 @@ from app.core.logging import configure_logging
 from app.core.metrics import WORKER_HEARTBEAT, start_metrics_server
 from app.core.queues import QueueStateDTO
 from app.core.redis import close_redis, get_redis
-from app.modules.identity.infrastructure.prometheus_delivery_telemetry import (
-    PrometheusDeliveryTelemetry,
+from app.core.tracing import start_tracing
+from app.modules.identity.infrastructure.instrumented_delivery_telemetry import (
+    InstrumentedDeliveryTelemetry,
 )
 from app.modules.identity.infrastructure.redis_one_time_token_store import RedisOneTimeTokenStore
 from app.modules.identity.infrastructure.smtp_mailer import SMTP_TIMEOUT_SECONDS, SmtpMailer
@@ -45,7 +46,7 @@ def _build_service(settings: Settings) -> MailDeliveryService:
             operation_timeout_seconds=settings.token.operation_timeout_seconds,
         ),
         mailer=SmtpMailer(settings.mail),
-        telemetry=PrometheusDeliveryTelemetry(),
+        telemetry=InstrumentedDeliveryTelemetry(),
         public_base_url=settings.app.public_base_url,
         batch=settings.mail_worker.batch_size,
         lease=timedelta(seconds=settings.mail_worker.lease_seconds),
@@ -109,6 +110,7 @@ async def run() -> None:
         loop.add_signal_handler(sig, stop.set)
 
     stop_metrics = start_metrics_server(settings, settings.metrics.worker_port, get_engine())
+    stop_tracing = start_tracing(settings.tracing, "beloved-recipes-worker", get_engine())
     logger.info("worker.started")
     try:
         async with asyncio.TaskGroup() as work:
@@ -120,6 +122,7 @@ async def run() -> None:
         stop_metrics()
         await dispose_engine()
         await close_redis()
+        stop_tracing()
         logger.info("worker.stopped")
 
 

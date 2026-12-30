@@ -8,6 +8,7 @@ from structlog.typing import Processor
 
 from app.core.config import get_settings
 from app.core.exception_rendering import render_exc_info
+from app.core.tracing import add_trace_ids
 
 
 def get_renderer(app_env: str) -> JSONRenderer | ConsoleRenderer:
@@ -21,6 +22,7 @@ def configure_logging() -> None:
 
     structlog_processors: list[Processor] = [
         structlog.contextvars.merge_contextvars,
+        add_trace_ids,
         structlog.processors.add_log_level,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         structlog.processors.StackInfoRenderer(),

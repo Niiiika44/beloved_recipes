@@ -23,15 +23,17 @@ from app.core.rate_limit import RedisRateLimiter
 from app.core.redis import close_redis, get_redis
 from app.core.uow import SqlAlchemyUnitOfWorkBase
 from app.modules.catalog.domain import limits as catalog_limits
-from app.modules.catalog.infrastructure.prometheus_image_telemetry import PrometheusImageTelemetry
+from app.modules.catalog.infrastructure.instrumented_image_telemetry import (
+    InstrumentedImageTelemetry,
+)
 from app.modules.catalog.infrastructure.structlog_audit_events import (
     StructlogAuditEvents as CatalogAuditEvents,
 )
 from app.modules.catalog.service.ports.image_telemetry import ImageTelemetry
 from app.modules.identity.domain import limits as identity_limits
 from app.modules.identity.domain.enums import EmailPurpose, LoginMethod
-from app.modules.identity.infrastructure.prometheus_delivery_telemetry import (
-    PrometheusDeliveryTelemetry,
+from app.modules.identity.infrastructure.instrumented_delivery_telemetry import (
+    InstrumentedDeliveryTelemetry,
 )
 from app.modules.identity.infrastructure.structlog_audit_events import (
     StructlogAuditEvents as IdentityAuditEvents,
@@ -278,7 +280,7 @@ async def test_lost_race_for_a_key_is_counted(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_letter_attempt_is_counted_by_purpose_and_outcome() -> None:
-    telemetry: DeliveryTelemetry = PrometheusDeliveryTelemetry()
+    telemetry: DeliveryTelemetry = InstrumentedDeliveryTelemetry()
     before = _all("mail_jobs_total")
 
     telemetry.attempt_finished(EmailPurpose.PASSWORD_RESET, "retry")
@@ -287,7 +289,7 @@ def test_letter_attempt_is_counted_by_purpose_and_outcome() -> None:
 
 
 def test_image_attempt_is_counted_and_timed() -> None:
-    telemetry: ImageTelemetry = PrometheusImageTelemetry()
+    telemetry: ImageTelemetry = InstrumentedImageTelemetry()
     before, seconds = _all("image_jobs_total"), sample("image_processing_seconds_sum")
 
     telemetry.attempt_finished("ready")

@@ -219,6 +219,20 @@ class MetricsSection(_Section):
     images_port: int = 9102
 
 
+class TracingSection(_Section):
+    enabled: bool = False
+    endpoint: str = "http://127.0.0.1:4318/v1/traces"
+    sample_ratio: float = Field(1.0, ge=0, le=1)
+
+    @field_validator("endpoint")
+    @classmethod
+    def _without_secrets(cls, value: str) -> str:
+        url = HttpUrl(value)
+        if url.query or url.fragment or url.username or url.password:
+            raise ValueError("TRACING__ENDPOINT must not carry credentials, a query or a fragment")
+        return str(url)
+
+
 class SecuritySection(_Section):
     secret_key: SecretStr
 
@@ -249,6 +263,7 @@ class Settings(BaseSettings):
     mail_worker: MailWorkerSection = Field(default_factory=MailWorkerSection)
     image_worker: ImageWorkerSection = Field(default_factory=ImageWorkerSection)
     metrics: MetricsSection = Field(default_factory=MetricsSection)
+    tracing: TracingSection = Field(default_factory=TracingSection)
 
     @model_validator(mode="after")
     def _validate_prod_requirements(self) -> Self:

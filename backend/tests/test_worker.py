@@ -168,6 +168,88 @@ async def test_worker_serves_metrics_while_it_runs(
     assert "Traceback" not in output
 
 
+class Collector:
+    def __init__(self) -> None:
+        self.received = b""
+
+    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        while head := await reader.readuntil(b"\r\n\r\n"):
+            length = re.search(rb"(?i)content-length: (\d+)", head)
+            assert length is not None
+            self.received += await reader.readexactly(int(length[1]))
+            writer.write(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+            await writer.drain()
+            break
+        writer.close()
+
+
+async def test_worker_sends_a_trace_of_every_letter_to_the_collector(
+    factory: async_sessionmaker[AsyncSession], smtp: tuple[StubSmtp, int]
+) -> None:
+    _, port = smtp
+    collector = Collector()
+    server = await asyncio.start_server(collector.handle, "127.0.0.1", 0)
+    endpoint = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/v1/traces"
+    await _queue(factory)
+    process = await _spawn(port, TRACING__ENABLED="true", TRACING__ENDPOINT=endpoint)
+
+    emptied = await _until_empty(factory, 10)
+    code, output = await _finish(process, signal.SIGTERM)
+    server.close()
+    await server.wait_closed()
+
+    assert emptied
+    assert code == 0, output
+    assert b"beloved-recipes-worker" in collector.received
+    assert collector.received.count(b"mail.deliver") == 1
+    assert b"email_confirm" in collector.received
+    assert b"@example.org" not in collector.received
+    assert re.search(r"mail\.sent.*trace_id", output)
+
+
+async def test_worker_records_only_the_configured_share_of_traces(
+    factory: async_sessionmaker[AsyncSession], smtp: tuple[StubSmtp, int]
+) -> None:
+    _, port = smtp
+    collector = Collector()
+    server = await asyncio.start_server(collector.handle, "127.0.0.1", 0)
+    endpoint = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/v1/traces"
+    await _queue(factory)
+    process = await _spawn(
+        port,
+        TRACING__ENABLED="true",
+        TRACING__ENDPOINT=endpoint,
+        TRACING__SAMPLE_RATIO="0",
+    )
+
+    emptied = await _until_empty(factory, 10)
+    code, output = await _finish(process, signal.SIGTERM)
+    server.close()
+    await server.wait_closed()
+
+    assert emptied
+    assert code == 0, output
+    assert collector.received == b""
+    assert "trace_id" not in output
+
+
+async def test_worker_stops_soon_when_the_collector_is_down(
+    factory: async_sessionmaker[AsyncSession], smtp: tuple[StubSmtp, int]
+) -> None:
+    _, port = smtp
+    endpoint = f"http://127.0.0.1:{free_port()}/v1/traces"
+    await _queue(factory)
+    process = await _spawn(port, TRACING__ENABLED="true", TRACING__ENDPOINT=endpoint)
+
+    emptied = await _until_empty(factory, 10)
+    started = time.monotonic()
+    code, output = await _finish(process, signal.SIGTERM)
+
+    assert emptied
+    assert code == 0, output
+    assert time.monotonic() - started < 5
+
+
 async def test_worker_refuses_to_start_on_a_busy_metrics_port(
     factory: async_sessionmaker[AsyncSession], smtp: tuple[StubSmtp, int]
 ) -> None:
