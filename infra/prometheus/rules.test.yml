@@ -1,0 +1,180 @@
+rule_files:
+  - rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: a quiet hour raises nothing
+    interval: 1m
+    input_series:
+      - {series: 'up{job="api"}', values: "1x60"}
+      - {series: 'up{job="worker"}', values: "1x60"}
+      - {series: 'up{job="images"}', values: "1x60"}
+      - {series: 'up{job="otel-collector"}', values: "1x60"}
+      - {series: 'http_requests_total{job="api",method="GET",route="/a",status="200"}', values: "0+600x60"}
+      - {series: 'http_requests_total{job="api",method="GET",route="/a",status="500"}', values: "0+5x60"}
+      - {series: 'http_requests_total{job="api",method="GET",route="/readyz",status="503"}', values: "0+600x60"}
+      - {series: 'http_request_duration_seconds_bucket{job="api",method="GET",route="/a",le="0.1"}', values: "0+600x60"}
+      - {series: 'http_request_duration_seconds_bucket{job="api",method="GET",route="/a",le="+Inf"}', values: "0+600x60"}
+      - {series: 'http_request_duration_seconds_bucket{job="api",method="POST",route="/a",le="0.5"}', values: "0x60"}
+      - {series: 'http_request_duration_seconds_bucket{job="api",method="POST",route="/a",le="1"}', values: "0+600x60"}
+      - {series: 'http_request_duration_seconds_bucket{job="api",method="POST",route="/a",le="+Inf"}', values: "0+600x60"}
+      - {series: 'security_events_total{job="api",event="login_failed",reason="invalid_password"}', values: "0+30x60"}
+      - {series: 'security_events_total{job="api",event="login_succeeded",reason=""}', values: "0+600x60"}
+      - {series: 'queue_oldest_seconds{job="worker",queue="mail"}', values: "600x60"}
+      - {series: 'worker_heartbeat_timestamp_seconds{job="worker",worker="mail"}', values: "-240+60x60"}
+      - {series: 'db_pool_connections_in_use{job="api",instance="a"}', values: "14x60"}
+      - {series: 'db_pool_connections_max{job="api",instance="a"}', values: "15x60"}
+      - {series: 'image_jobs_total{job="images",outcome="ready",reason=""}', values: "0+1x60"}
+      - {series: 'image_jobs_total{job="images",outcome="failed",reason="decode_error"}', values: "0+5x60"}
+    promql_expr_test:
+      - expr: count(ALERTS) or vector(0)
+        eval_time: 59m
+        exp_samples:
+          - {labels: "{}", value: 0}
+
+  - name: errors above one percent
+    interval: 1m
+    input_series:
+      - {series: 'http_requests_total{method="GET",route="/a",status="200"}', values: "0+98x20"}
+      - {series: 'http_requests_total{method="GET",route="/a",status="500"}', values: "0+2x20"}
+      - {series: 'http_requests_total{method="GET",route="/healthz",status="200"}', values: "0+900x20"}
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: HighErrorRate
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "2% of API requests fail with 5xx"}
+
+  - name: slow reads
+    interval: 1m
+    input_series:
+      - {series: 'http_request_duration_seconds_bucket{method="GET",route="/a",le="0.2"}', values: "0x30"}
+      - {series: 'http_request_duration_seconds_bucket{method="GET",route="/a",le="0.3"}', values: "0+60x30"}
+      - {series: 'http_request_duration_seconds_bucket{method="GET",route="/a",le="+Inf"}', values: "0+60x30"}
+      - {series: 'http_request_duration_seconds_bucket{method="GET",route="/healthz",le="0.2"}', values: "0+6000x30"}
+      - {series: 'http_request_duration_seconds_bucket{method="GET",route="/healthz",le="0.3"}', values: "0+6000x30"}
+      - {series: 'http_request_duration_seconds_bucket{method="GET",route="/healthz",le="+Inf"}', values: "0+6000x30"}
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: SlowReads
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: SlowReads
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "p95 of GET requests is 295ms"}
+
+  - name: guessing passwords
+    interval: 1m
+    input_series:
+      - {series: 'security_events_total{event="login_failed",reason="invalid_password"}', values: "0+60x20"}
+      - {series: 'security_events_total{event="login_failed",reason="unknown_user"}', values: "0+60x20"}
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: LoginBruteForce
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "2 failed logins per second"}
+
+  - name: a queue that does not move
+    interval: 1m
+    input_series:
+      - {series: 'queue_oldest_seconds{job="worker",queue="mail"}', values: "660x20"}
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: QueueStuck
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: QueueStuck
+        exp_alerts:
+          - exp_labels: {severity: critical, job: worker, queue: mail}
+            exp_annotations: {summary: "The oldest job in mail waits for 11m 0s"}
+
+  - name: a process that fell and a process nobody watches
+    interval: 1m
+    input_series:
+      - {series: 'up{job="api"}', values: "1x20"}
+      - {series: 'up{job="worker"}', values: "1x5 0x15"}
+      - {series: 'up{job="otel-collector"}', values: "1x20"}
+      - {series: 'worker_heartbeat_timestamp_seconds{job="worker",worker="mail"}', values: "0+60x5 stale"}
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: ProcessDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: images}
+            exp_annotations: {summary: "images does not answer"}
+      - eval_time: 9m
+        alertname: ProcessDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: images}
+            exp_annotations: {summary: "images does not answer"}
+          - exp_labels: {severity: critical, job: worker}
+            exp_annotations: {summary: "worker does not answer"}
+      - eval_time: 20m
+        alertname: WorkerStuck
+        exp_alerts: []
+
+  - name: nothing is scraped at all
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ProcessDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: api}
+            exp_annotations: {summary: "api does not answer"}
+          - exp_labels: {severity: critical, job: worker}
+            exp_annotations: {summary: "worker does not answer"}
+          - exp_labels: {severity: critical, job: images}
+            exp_annotations: {summary: "images does not answer"}
+          - exp_labels: {severity: critical, job: otel-collector}
+            exp_annotations: {summary: "otel-collector does not answer"}
+
+  - name: a worker that hangs
+    interval: 1m
+    input_series:
+      - {series: 'worker_heartbeat_timestamp_seconds{job="worker",worker="mail"}', values: "0x20"}
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: WorkerStuck
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: WorkerStuck
+        exp_alerts:
+          - exp_labels: {severity: critical, job: worker, worker: mail}
+            exp_annotations: {summary: "Worker mail began its last cycle 10m 0s ago"}
+
+  - name: no free connections
+    interval: 1m
+    input_series:
+      - {series: 'db_pool_connections_in_use{job="api",instance="a"}', values: "15x20"}
+      - {series: 'db_pool_connections_max{job="api",instance="a"}', values: "15x20"}
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: DbPoolSaturated
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: DbPoolSaturated
+        exp_alerts:
+          - exp_labels: {severity: warning, job: api, instance: a}
+            exp_annotations: {summary: "All 15 database connections of api are taken"}
+
+  - name: images fail through our fault
+    interval: 1m
+    input_series:
+      - {series: 'image_jobs_total{outcome="ready",reason=""}', values: "0+6x90"}
+      - {series: 'image_jobs_total{outcome="retry",reason="storage_unavailable"}', values: "0+2x90"}
+      - {series: 'image_jobs_total{outcome="failed",reason="timeout"}', values: "0+2x90"}
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: ImageFailures
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: ImageFailures
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "40% of image attempts fail through our fault"}

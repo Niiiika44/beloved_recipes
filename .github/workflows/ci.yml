@@ -58,6 +58,10 @@ jobs:
       - name: Ruff format
         run: uv run ruff format --check .
 
+      - name: Alert rules
+        working-directory: .
+        run: make check-alerts
+
   typecheck:
     runs-on: ubuntu-latest
     steps:
