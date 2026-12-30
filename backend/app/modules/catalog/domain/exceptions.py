@@ -11,6 +11,7 @@ from app.core.exceptions import (
 from app.core.text import LineProblem
 
 AmountProblem = Literal["not_allowed", "required", "not_positive", "too_large", "too_precise"]
+UploadSizeProblem = Literal["not_positive", "too_large"]
 
 
 class InvalidIngredientNameError(FieldError):
@@ -182,3 +183,45 @@ class TagNotFoundError(NotFoundError):
 
     def __init__(self) -> None:
         super().__init__("Tag is not found")
+
+
+class InvalidUploadSizeError(FieldError):
+    code = "upload_size_invalid"
+    field = "declared_bytes"
+
+    messages: ClassVar[Mapping[UploadSizeProblem, str]] = {
+        "not_positive": "Upload size must be positive",
+        "too_large": "Upload is too large",
+    }
+
+    def __init__(self, reason: UploadSizeProblem):
+        super().__init__(self.messages[reason], reason)
+
+
+class ImageNotFoundError(NotFoundError):
+    code = "image_not_found"
+
+    def __init__(self) -> None:
+        super().__init__("Image is not found")
+
+
+class ImageNotUploadedError(ConflictError):
+    code = "image_not_uploaded"
+
+    def __init__(self) -> None:
+        super().__init__("Image file is missing or has another size")
+
+
+class ImageNotUploadableError(ConflictError):
+    code = "image_not_uploadable"
+
+    def __init__(self) -> None:
+        super().__init__("Image is failed or being deleted")
+
+
+class UnknownImageError(FieldError):
+    code = "unknown_image"
+    field = "image_id"
+
+    def __init__(self) -> None:
+        super().__init__("Image is not found", "not_found")

@@ -1,6 +1,9 @@
 from types import TracebackType
 from typing import Protocol, Self
 
+from app.modules.identity.service.ports.deleted_workspace_repository import (
+    DeletedWorkspaceRepository,
+)
 from app.modules.identity.service.ports.email_job_repository import EmailJobRepository
 from app.modules.identity.service.ports.invite_repository import InviteRepository
 from app.modules.identity.service.ports.membership_repository import MembershipRepository
@@ -16,6 +19,7 @@ class UnitOfWork(Protocol):
     passwords: PasswordRepository
     email_jobs: EmailJobRepository
     workspaces: WorkspaceRepository
+    deleted_workspaces: DeletedWorkspaceRepository
     memberships: MembershipRepository
     invites: InviteRepository
 

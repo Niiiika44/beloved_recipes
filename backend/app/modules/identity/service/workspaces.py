@@ -103,5 +103,6 @@ async def delete_workspace(access: WorkspaceAccessDTO, uow: UnitOfWork, audit: A
         if actor != WorkspaceRole.OWNER:
             raise WorkspaceOwnerOnlyError()
         await uow.workspaces.delete(access.workspace_id)
+        await uow.deleted_workspaces.add(access.workspace_id)
         await uow.commit()
     audit.workspace_deleted(access.workspace_id, access.user_id)

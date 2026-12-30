@@ -6,6 +6,7 @@ from app.core.exceptions import EditConflictError, QuotaExceededError
 from app.modules.catalog.domain.enums import RecipeSort
 from app.modules.catalog.domain.exceptions import (
     RecipeNotFoundError,
+    UnknownImageError,
     UnknownIngredientError,
     UnknownTagError,
 )
@@ -32,10 +33,21 @@ from app.modules.catalog.service.dto import (
     RecipePageDTO,
     RecipeSummaryDTO,
 )
+from app.modules.catalog.service.image_views import with_urls
 from app.modules.catalog.service.ports.audit_events import AuditEvents
+from app.modules.catalog.service.ports.image_urls import ImageUrls
 from app.modules.catalog.service.ports.unit_of_work import UnitOfWork
 from app.modules.catalog.service.workspace_lock import lock_workspace
 from app.modules.identity.service.dto import WorkspaceAccessDTO
+
+EDITED_FIELDS = (
+    "title",
+    "instructions",
+    "active_time_minutes",
+    "ingredients",
+    "tag_ids",
+    "image_id",
+)
 
 
 def _checked_lines(lines: tuple[RecipeLineInputDTO, ...]) -> tuple[RecipeLineInputDTO, ...]:
@@ -63,6 +75,7 @@ def _checked(recipe: RecipeInputDTO) -> RecipeInputDTO:
         active_time_minutes=recipe.active_time_minutes,
         ingredients=_checked_lines(recipe.ingredients),
         tag_ids=_distinct_tags(recipe.tag_ids),
+        image_id=recipe.image_id,
     )
 
 
@@ -97,6 +110,11 @@ async def _ensure_tags(
     for index, tag_id in enumerate(sent):
         if tag_id in wanted and tag_id not in existing:
             raise UnknownTagError(index)
+
+
+async def _ensure_image(access: WorkspaceAccessDTO, image_id: UUID | None, uow: UnitOfWork) -> None:
+    if image_id is not None and not await uow.images.lock_attachable(access.workspace_id, image_id):
+        raise UnknownImageError()
 
 
 def _merge[T](field: str, current: T, change: FieldChangeDTO[T] | None, conflicts: list[str]) -> T:
@@ -134,7 +152,16 @@ def _as_input(recipe: RecipeDTO) -> RecipeInputDTO:
             for line in recipe.ingredients
         ),
         tag_ids=recipe.tag_ids,
+        image_id=None if recipe.image is None else recipe.image.id,
     )
+
+
+def _shown[T: (RecipeDTO, RecipeSummaryDTO)](
+    recipe: T, access: WorkspaceAccessDTO, urls: ImageUrls
+) -> T:
+    if recipe.image is None:
+        return recipe
+    return replace(recipe, image=with_urls(recipe.image, access.workspace_id, urls))
 
 
 async def create_recipe(
@@ -142,6 +169,7 @@ async def create_recipe(
     recipe: RecipeInputDTO,
     uow: UnitOfWork,
     audit: AuditEvents,
+    urls: ImageUrls,
     quota: int = RECIPES_PER_WORKSPACE,
 ) -> RecipeDTO:
     recipe_checked = _checked(recipe)
@@ -151,20 +179,23 @@ async def create_recipe(
             raise QuotaExceededError("recipes", quota)
         await _ensure_usable(access, recipe_checked.ingredients, uow)
         await _ensure_tags(access, recipe.tag_ids, set(recipe_checked.tag_ids), uow)
+        await _ensure_image(access, recipe_checked.image_id, uow)
         created = await uow.recipes.create(
             access.workspace_id, access.user_id, recipe_checked, title_key(recipe_checked.title)
         )
         await uow.commit()
     audit.recipe_created(access.workspace_id, access.user_id, created.id)
-    return created
+    return _shown(created, access, urls)
 
 
-async def get_recipe(access: WorkspaceAccessDTO, recipe_id: UUID, uow: UnitOfWork) -> RecipeDTO:
+async def get_recipe(
+    access: WorkspaceAccessDTO, recipe_id: UUID, uow: UnitOfWork, urls: ImageUrls
+) -> RecipeDTO:
     async with uow:
         recipe = await uow.recipes.get(access.workspace_id, recipe_id)
     if recipe is None:
         raise RecipeNotFoundError()
-    return recipe
+    return _shown(recipe, access, urls)
 
 
 def _sort_key(recipe: RecipeSummaryDTO, sort: RecipeSort) -> datetime | str | int | None:
@@ -194,6 +225,7 @@ async def list_recipes(
     after: RecipeCursorDTO | None,
     limit: int,
     uow: UnitOfWork,
+    urls: ImageUrls,
 ) -> RecipePageDTO:
     words = title_words(title)
     if title.strip() and not words:
@@ -202,7 +234,7 @@ async def list_recipes(
         found = await uow.recipes.list_page(
             access.workspace_id, sort, _distinct_filters(filters), words, after, limit + 1
         )
-    items = tuple(found[:limit])
+    items = tuple(_shown(recipe, access, urls) for recipe in found[:limit])
     if len(found) <= limit:
         return RecipePageDTO(items=items, next_cursor=None)
     last = items[-1]
@@ -217,6 +249,7 @@ async def update_recipe(
     changes: RecipeChangesDTO,
     uow: UnitOfWork,
     audit: AuditEvents,
+    urls: ImageUrls,
 ) -> RecipeDTO:
     checked = _checked_changes(changes)
     async with uow:
@@ -238,25 +271,28 @@ async def update_recipe(
                 conflicts,
             ),
             ingredients=_merge("ingredients", before.ingredients, checked.ingredients, conflicts),
+            image_id=_merge("image_id", before.image_id, checked.image_id, conflicts),
         )
         if conflicts:
             raise EditConflictError(tuple(conflicts))
         wanted = replace(wanted, tag_ids=_merge_tags(before.tag_ids, checked.tag_ids))
         changed = [
-            field
-            for field in ("title", "instructions", "active_time_minutes", "ingredients", "tag_ids")
-            if getattr(wanted, field) != getattr(before, field)
+            field for field in EDITED_FIELDS if getattr(wanted, field) != getattr(before, field)
         ]
         if not changed:
-            return current
+            return _shown(current, access, urls)
         if "ingredients" in changed:
             await _ensure_usable(access, wanted.ingredients, uow)
         if checked.tag_ids is not None and "tag_ids" in changed:
             await _ensure_tags(access, checked.tag_ids.new, _added_tags(checked.tag_ids), uow)
+        if "image_id" in changed:
+            await _ensure_image(access, wanted.image_id, uow)
         updated = await uow.recipes.replace(recipe_id, wanted, title_key(wanted.title))
+        if "image_id" in changed and before.image_id is not None:
+            await uow.images.release(before.image_id)
         await uow.commit()
     audit.recipe_updated(access.workspace_id, access.user_id, recipe_id, fields=changed)
-    return updated
+    return _shown(updated, access, urls)
 
 
 async def delete_recipe(
@@ -264,7 +300,11 @@ async def delete_recipe(
 ) -> None:
     async with uow:
         await lock_workspace(access, uow)
-        if not await uow.recipes.delete(access.workspace_id, recipe_id):
+        recipe = await uow.recipes.get(access.workspace_id, recipe_id)
+        if recipe is None:
             raise RecipeNotFoundError()
+        await uow.recipes.delete(access.workspace_id, recipe_id)
+        if recipe.image is not None:
+            await uow.images.release(recipe.image.id)
         await uow.commit()
     audit.recipe_deleted(access.workspace_id, access.user_id, recipe_id)

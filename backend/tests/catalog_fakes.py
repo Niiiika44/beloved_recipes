@@ -1,14 +1,23 @@
+import asyncio
 import uuid
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, replace
+from datetime import timedelta
+from pathlib import Path
 from types import TracebackType
 from typing import Self
 from uuid import UUID
 
+from app.core.exceptions import DependencyUnavailableError
+from app.core.limits import RateLimit
 from app.core.text import search_key
-from app.modules.catalog.domain.enums import RecipeSort, Unit
+from app.modules.catalog.domain.enums import ImageStatus, RecipeSort, Unit
 from app.modules.catalog.service.dto import (
     CategoryDTO,
+    DoomedImageDTO,
+    ImageDTO,
+    ImageJobDTO,
+    ImageUrlsDTO,
     IngredientDTO,
     IngredientMatchDTO,
     RecipeCursorDTO,
@@ -19,8 +28,10 @@ from app.modules.catalog.service.dto import (
     RecipeSummaryDTO,
     TagDTO,
     TagUsageDTO,
+    UploadTicketDTO,
 )
 from app.modules.catalog.service.ports.category_repository import CategoryRepository
+from app.modules.catalog.service.ports.image_repository import ImageRepository
 from app.modules.catalog.service.ports.ingredient_repository import IngredientRepository
 from app.modules.catalog.service.ports.recipe_repository import RecipeRepository
 from app.modules.catalog.service.ports.tag_repository import TagRepository
@@ -159,6 +170,7 @@ class FakeRecipes:
         self.search_titles: dict[UUID, str] = {}
         self.summaries: list[RecipeSummaryDTO] = []
         self.asked: list[tuple[object, ...]] = []
+        self.images = FakeImages()
 
     async def list_page(
         self,
@@ -171,6 +183,9 @@ class FakeRecipes:
     ) -> list[RecipeSummaryDTO]:
         self.asked.append((workspace_id, sort, filters, words, after, limit))
         return self.summaries[:limit]
+
+    async def find_used_images(self, image_ids: Collection[UUID]) -> set[UUID]:
+        raise NotImplementedError
 
     async def count(self, workspace_id: UUID) -> int:
         return sum(1 for owner, _ in self.stored.values() if owner == workspace_id)
@@ -192,6 +207,7 @@ class FakeRecipes:
             active_time_minutes=recipe.active_time_minutes,
             ingredients=lines,
             tag_ids=tuple(sorted(recipe.tag_ids)),
+            image=None if recipe.image_id is None else self.images.stored[recipe.image_id][1],
         )
 
     async def create(
@@ -286,6 +302,100 @@ class FakeTags:
         return {i for i in tag_ids if await self.get(workspace_id, i) is not None}
 
 
+class FakeImages:
+    def __init__(self) -> None:
+        self.stored: dict[UUID, tuple[UUID, ImageDTO]] = {}
+        self.marked: list[UUID] = []
+        self.jobs: list[ImageJobDTO] = []
+        self.claims: list[tuple[int, timedelta]] = []
+        self.ready: list[tuple[UUID, int, int, int]] = []
+        self.retried: list[tuple[UUID, timedelta, str]] = []
+        self.failed: list[tuple[UUID, str]] = []
+        self.still_pending = True
+        self.released: list[UUID] = []
+
+    def keep(
+        self,
+        workspace_id: UUID,
+        status: ImageStatus = ImageStatus.AWAITING_UPLOAD,
+        declared_bytes: int = 1024,
+    ) -> ImageDTO:
+        image = ImageDTO(id=uuid.uuid7(), status=status, declared_bytes=declared_bytes)
+        self.stored[image.id] = (workspace_id, image)
+        return image
+
+    def set_status(self, image_id: UUID, status: ImageStatus) -> None:
+        workspace_id, image = self.stored[image_id]
+        self.stored[image_id] = (workspace_id, replace(image, status=status))
+
+    async def used_bytes(self, workspace_id: UUID, pending_estimate: int) -> int:
+        waiting = (ImageStatus.AWAITING_UPLOAD, ImageStatus.PENDING)
+        return sum(
+            pending_estimate
+            for owner, image in self.stored.values()
+            if owner == workspace_id and image.status in waiting
+        )
+
+    async def create(self, workspace_id: UUID, user_id: UUID, declared_bytes: int) -> UUID:
+        return self.keep(workspace_id, declared_bytes=declared_bytes).id
+
+    async def get(self, workspace_id: UUID, image_id: UUID) -> ImageDTO | None:
+        owner, image = self.stored.get(image_id, (None, None))
+        return image if owner == workspace_id else None
+
+    async def mark_uploaded(self, workspace_id: UUID, image_id: UUID) -> bool:
+        image = await self.get(workspace_id, image_id)
+        if image is None or image.status is not ImageStatus.AWAITING_UPLOAD:
+            return False
+        self.set_status(image_id, ImageStatus.PENDING)
+        self.marked.append(image_id)
+        return True
+
+    async def lock_attachable(self, workspace_id: UUID, image_id: UUID) -> bool:
+        image = await self.get(workspace_id, image_id)
+        return image is not None and image.status in (
+            ImageStatus.AWAITING_UPLOAD,
+            ImageStatus.PENDING,
+            ImageStatus.READY,
+        )
+
+    async def release(self, image_id: UUID) -> None:
+        self.released.append(image_id)
+
+    async def claim(self, batch: int, lease: timedelta) -> list[ImageJobDTO]:
+        self.claims.append((batch, lease))
+        taken, self.jobs = self.jobs[:batch], self.jobs[batch:]
+        return taken
+
+    async def mark_ready(self, image_id: UUID, size: int, width: int, height: int) -> bool:
+        self.ready.append((image_id, size, width, height))
+        return self.still_pending
+
+    async def retry(self, image_id: UUID, delay: timedelta, error: str) -> None:
+        self.retried.append((image_id, delay, error))
+
+    async def fail(self, image_id: UUID, error: str) -> None:
+        self.failed.append((image_id, error))
+
+    async def lock_abandoned(self, age: timedelta, limit: int) -> list[UUID]:
+        raise NotImplementedError
+
+    async def reject_uploads(self, image_ids: Collection[UUID], error: str) -> None:
+        raise NotImplementedError
+
+    async def lock_detached(self, rest: timedelta, limit: int) -> list[UUID]:
+        raise NotImplementedError
+
+    async def mark_deleting(self, image_ids: Collection[UUID]) -> None:
+        raise NotImplementedError
+
+    async def list_deleting(self, after: UUID | None, limit: int) -> list[DoomedImageDTO]:
+        raise NotImplementedError
+
+    async def delete(self, image_ids: Collection[UUID]) -> None:
+        raise NotImplementedError
+
+
 class FakeGuard:
     def __init__(self, workspace: bool = True, member: bool = True) -> None:
         self.workspace = workspace
@@ -309,18 +419,22 @@ class FakeCatalogUnitOfWork:
         guard: FakeGuard | None = None,
         recipes: FakeRecipes | None = None,
         tags: FakeTags | None = None,
+        images: FakeImages | None = None,
     ) -> None:
         self.ingredients: IngredientRepository = ingredients
         self.recipes: RecipeRepository = recipes or FakeRecipes(ingredients)
         self.tags: TagRepository = tags or FakeTags()
+        self.images: ImageRepository = images or FakeImages()
         self.categories: CategoryRepository = categories or FakeCategories()
         self.guard: WorkspaceGuard = guard or FakeGuard()
         self.commits = 0
+        self.is_open = False
 
     async def commit(self) -> None:
         self.commits += 1
 
     async def __aenter__(self) -> Self:
+        self.is_open = True
         return self
 
     async def __aexit__(
@@ -329,7 +443,85 @@ class FakeCatalogUnitOfWork:
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
-        return None
+        self.is_open = False
+
+
+class FakeImageUrls:
+    def for_image(self, workspace_id: UUID, image_id: UUID) -> ImageUrlsDTO:
+        return ImageUrlsDTO(small=f"small/{image_id}", large=f"large/{image_id}")
+
+
+class FakeObjectStorage:
+    def __init__(self, uow: FakeCatalogUnitOfWork) -> None:
+        self.uow = uow
+        self.sizes: dict[str, int] = {}
+        self.asked: list[str] = []
+        self.signed: list[tuple[str, int, timedelta]] = []
+        self.commits_at_signing: list[int] = []
+        self.failure: Exception | None = None
+        self.files: dict[str, bytes] = {}
+        self.deleted: list[str] = []
+        self.failing: set[str] = set()
+        self.on_size_of: Callable[[], None] = lambda: None
+
+    def _outside_transaction(self) -> None:
+        assert not self.uow.is_open, "storage is called inside a transaction"
+
+    async def presign_upload(self, key: str, size: int, ttl: timedelta) -> UploadTicketDTO:
+        self._outside_transaction()
+        self.commits_at_signing.append(self.uow.commits)
+        self.signed.append((key, size, ttl))
+        return UploadTicketDTO(method="PUT", url=f"https://files/{key}", headers={})
+
+    async def size_of(self, key: str) -> int | None:
+        self._outside_transaction()
+        self.asked.append(key)
+        if self.failure is not None:
+            raise self.failure
+        self.on_size_of()
+        return self.sizes.get(key)
+
+    def _enter(self, operation: str) -> None:
+        self._outside_transaction()
+        if operation in self.failing:
+            raise DependencyUnavailableError("down")
+
+    async def download(self, key: str, target: Path, max_bytes: int) -> int | None:
+        self._enter("download")
+        content = self.files.get(key)
+        if content is None or len(content) > max_bytes:
+            return None
+        await asyncio.to_thread(target.write_bytes, content)
+        return len(content)
+
+    async def upload_variant(self, key: str, content: bytes) -> None:
+        self._enter("upload_variant")
+        self.files[key] = content
+
+    async def delete(self, keys: Collection[str]) -> None:
+        self._enter("delete")
+        for key in keys:
+            self.files.pop(key, None)
+            self.deleted.append(key)
+
+    async def delete_folder(self, prefix: str) -> int:
+        raise NotImplementedError
+
+    async def list_folders(self, prefix: str) -> list[str]:
+        raise NotImplementedError
+
+    async def has_files(self, prefix: str) -> bool:
+        raise NotImplementedError
+
+
+class FakeCatalogLimiter:
+    def __init__(self, retry_after: int | None = None) -> None:
+        self.retry_after = retry_after
+        self.hits: list[tuple[str, RateLimit]] = []
+
+    async def hit(self, key: str, rule: RateLimit) -> int | None:
+        self.hits.append((key, rule))
+        return self.retry_after
 
 
 class FakeCatalogAudit:
@@ -357,6 +549,17 @@ class FakeCatalogAudit:
 
     def recipe_deleted(self, workspace_id: UUID, user_id: UUID, recipe_id: UUID) -> None:
         self.events.append(("recipe_deleted", workspace_id, user_id, recipe_id))
+
+    def image_upload_requested(self, workspace_id: UUID, user_id: UUID, image_id: UUID) -> None:
+        self.events.append(("image_upload_requested", workspace_id, user_id, image_id))
+
+    def image_processed(
+        self, workspace_id: UUID, image_id: UUID, width: int, height: int, size: int
+    ) -> None:
+        self.events.append(("image_processed", workspace_id, image_id, width, height, size))
+
+    def image_rejected(self, workspace_id: UUID, image_id: UUID, reason: str) -> None:
+        self.events.append(("image_rejected", workspace_id, image_id, reason))
 
     def tag_created(self, workspace_id: UUID, user_id: UUID, tag_id: UUID) -> None:
         self.events.append(("tag_created", workspace_id, user_id, tag_id))

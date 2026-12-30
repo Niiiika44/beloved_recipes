@@ -109,6 +109,7 @@ async def test_card_has_only_what_the_list_shows(cook: Cook) -> None:
                 "title": "Омлет",
                 "active_time_minutes": 10,
                 "tag_ids": [tag_id],
+                "image": None,
             }
         ],
         "next_cursor": None,

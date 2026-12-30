@@ -5,7 +5,14 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from catalog_fakes import FakeCatalogAudit
+from catalog_fakes import (
+    FakeCatalogAudit,
+    FakeCatalogLimiter,
+    FakeCatalogUnitOfWork,
+    FakeImageUrls,
+    FakeIngredients,
+    FakeObjectStorage,
+)
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -19,7 +26,9 @@ from app.modules.catalog.domain.exceptions import (
     UnknownIngredientError,
     UnknownTagError,
 )
-from app.modules.catalog.infrastructure.models import Ingredient, Recipe, Tag
+from app.modules.catalog.domain.images import ESTIMATED_PENDING_BYTES
+from app.modules.catalog.infrastructure.models import Image, Ingredient, Recipe, Tag
+from app.modules.catalog.infrastructure.repositories.images import SqlImageRepository
 from app.modules.catalog.infrastructure.repositories.ingredients import SqlIngredientRepository
 from app.modules.catalog.infrastructure.repositories.recipes import SqlRecipeRepository
 from app.modules.catalog.infrastructure.repositories.tags import SqlTagRepository
@@ -31,7 +40,9 @@ from app.modules.catalog.service.dto import (
     RecipeInputDTO,
     RecipeLineInputDTO,
     TagDTO,
+    UploadRequestResultDTO,
 )
+from app.modules.catalog.service.images import request_upload
 from app.modules.catalog.service.ingredients import delete_local_ingredient
 from app.modules.catalog.service.recipes import (
     create_recipe,
@@ -104,6 +115,16 @@ class GatedTags(SqlTagRepository):
         return await super().delete(*args)
 
 
+class GatedImages(SqlImageRepository):
+    def __init__(self, session: AsyncSession, gate: Gate) -> None:
+        super().__init__(session)
+        self._gate = gate
+
+    async def create(self, *args: Any) -> uuid.UUID:
+        await self._gate.meet()
+        return await super().create(*args)
+
+
 class GatedUnitOfWork(SqlAlchemyCatalogUnitOfWork):
     def __init__(self, session_factory: Factory, gate: Gate) -> None:
         super().__init__(session_factory)
@@ -114,6 +135,7 @@ class GatedUnitOfWork(SqlAlchemyCatalogUnitOfWork):
         self.recipes = GatedRecipes(session, self._gate)
         self.ingredients = GatedIngredients(session, self._gate)
         self.tags = GatedTags(session, self._gate)
+        self.images = GatedImages(session, self._gate)
 
 
 @pytest.fixture
@@ -190,7 +212,9 @@ def _recipe(*ingredients: uuid.UUID) -> RecipeInputDTO:
     return RecipeInputDTO("Рамен", "", None, lines)
 
 
-async def _count(factory: Factory, model: type[Recipe] | type[Ingredient] | type[Tag]) -> int:
+async def _count(
+    factory: Factory, model: type[Recipe] | type[Ingredient] | type[Tag] | type[Image]
+) -> int:
     async with factory() as session:
         total = await session.scalar(select(func.count()).select_from(model))
     return total or 0
@@ -201,8 +225,12 @@ async def test_simultaneous_creations_do_not_exceed_the_quota(
 ) -> None:
     created, refused = await _second_waits_for_the_first(
         factory,
-        lambda uow: create_recipe(access, _recipe(), uow, FakeCatalogAudit(), quota=1),
-        lambda uow: create_recipe(access, _recipe(), uow, FakeCatalogAudit(), quota=1),
+        lambda uow: create_recipe(
+            access, _recipe(), uow, FakeCatalogAudit(), FakeImageUrls(), quota=1
+        ),
+        lambda uow: create_recipe(
+            access, _recipe(), uow, FakeCatalogAudit(), FakeImageUrls(), quota=1
+        ),
     )
 
     assert isinstance(created, RecipeDTO)
@@ -215,7 +243,9 @@ async def test_ingredient_deleted_while_a_recipe_takes_it_is_in_use(
 ) -> None:
     created, refused = await _second_waits_for_the_first(
         factory,
-        lambda uow: create_recipe(access, _recipe(kimchi), uow, FakeCatalogAudit()),
+        lambda uow: create_recipe(
+            access, _recipe(kimchi), uow, FakeCatalogAudit(), FakeImageUrls()
+        ),
         lambda uow: delete_local_ingredient(access, kimchi, uow, FakeCatalogAudit()),
     )
 
@@ -230,7 +260,9 @@ async def test_recipe_taking_an_ingredient_being_deleted_finds_it_unknown(
     deleted, refused = await _second_waits_for_the_first(
         factory,
         lambda uow: delete_local_ingredient(access, kimchi, uow, FakeCatalogAudit()),
-        lambda uow: create_recipe(access, _recipe(kimchi), uow, FakeCatalogAudit()),
+        lambda uow: create_recipe(
+            access, _recipe(kimchi), uow, FakeCatalogAudit(), FakeImageUrls()
+        ),
     )
 
     assert deleted is None
@@ -242,14 +274,16 @@ async def test_recipe_taking_an_ingredient_being_deleted_finds_it_unknown(
 async def _ramen(factory: Factory, access: WorkspaceAccessDTO) -> RecipeDTO:
     recipe = RecipeInputDTO("Рамен", "Варить", 15, ())
     return await create_recipe(
-        access, recipe, SqlAlchemyCatalogUnitOfWork(factory), FakeCatalogAudit()
+        access, recipe, SqlAlchemyCatalogUnitOfWork(factory), FakeCatalogAudit(), FakeImageUrls()
     )
 
 
 def _edit(
     access: WorkspaceAccessDTO, recipe_id: uuid.UUID, changes: RecipeChangesDTO
 ) -> Callable[[SqlAlchemyCatalogUnitOfWork], Coroutine[Any, Any, object]]:
-    return lambda uow: update_recipe(access, recipe_id, changes, uow, FakeCatalogAudit())
+    return lambda uow: update_recipe(
+        access, recipe_id, changes, uow, FakeCatalogAudit(), FakeImageUrls()
+    )
 
 
 async def test_simultaneous_edits_of_different_fields_both_stay(
@@ -265,7 +299,9 @@ async def test_simultaneous_edits_of_different_fields_both_stay(
 
     assert isinstance(first, RecipeDTO)
     assert isinstance(second, RecipeDTO)
-    stored = await get_recipe(access, ramen.id, SqlAlchemyCatalogUnitOfWork(factory))
+    stored = await get_recipe(
+        access, ramen.id, SqlAlchemyCatalogUnitOfWork(factory), FakeImageUrls()
+    )
     assert (stored.title, stored.active_time_minutes) == ("Мисо-рамен", 30)
 
 
@@ -283,7 +319,9 @@ async def test_simultaneous_edits_of_one_field_keep_the_first(
     assert isinstance(first, RecipeDTO)
     assert isinstance(second, EditConflictError)
     assert second.fields == ("title",)
-    stored = await get_recipe(access, ramen.id, SqlAlchemyCatalogUnitOfWork(factory))
+    stored = await get_recipe(
+        access, ramen.id, SqlAlchemyCatalogUnitOfWork(factory), FakeImageUrls()
+    )
     assert stored.title == "Мисо-рамен"
 
 
@@ -386,7 +424,9 @@ async def test_tag_deleted_behind_an_edit_leaves_the_recipe_without_it(
 
     assert isinstance(edited, RecipeDTO)
     assert deleted is None
-    stored = await get_recipe(access, ramen.id, SqlAlchemyCatalogUnitOfWork(factory))
+    stored = await get_recipe(
+        access, ramen.id, SqlAlchemyCatalogUnitOfWork(factory), FakeImageUrls()
+    )
     assert stored.tag_ids == ()
 
 
@@ -404,3 +444,26 @@ async def test_edit_adding_a_tag_being_deleted_finds_it_unknown(
     assert deleted is None
     assert isinstance(refused, UnknownTagError)
     assert refused.loc == ("tag_ids", 0)
+
+
+async def test_simultaneous_uploads_do_not_exceed_the_quota(
+    factory: Factory, access: WorkspaceAccessDTO
+) -> None:
+    storage = FakeObjectStorage(FakeCatalogUnitOfWork(FakeIngredients()))
+
+    def request(uow: SqlAlchemyCatalogUnitOfWork) -> Coroutine[Any, Any, object]:
+        return request_upload(
+            access,
+            1024,
+            uow,
+            FakeCatalogLimiter(),
+            storage,
+            FakeCatalogAudit(),
+            quota=ESTIMATED_PENDING_BYTES,
+        )
+
+    created, refused = await _second_waits_for_the_first(factory, request, request)
+
+    assert isinstance(created, UploadRequestResultDTO)
+    assert isinstance(refused, QuotaExceededError)
+    assert await _count(factory, Image) == 1

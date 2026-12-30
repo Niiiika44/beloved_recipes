@@ -19,6 +19,9 @@ from app.modules.identity.domain.exceptions import (
     WorkspaceOwnerOnlyError,
 )
 from app.modules.identity.infrastructure.models import Invite, Membership, User, Workspace
+from app.modules.identity.infrastructure.repositories.deleted_workspaces import (
+    SqlDeletedWorkspaceRepository,
+)
 from app.modules.identity.infrastructure.repositories.memberships import SqlMembershipRepository
 from app.modules.identity.infrastructure.repositories.users import SqlUserRepository
 from app.modules.identity.infrastructure.repositories.workspaces import SqlWorkspaceRepository
@@ -339,7 +342,9 @@ async def committing_factory(
     yield get_session_factory()
 
     async with get_engine().begin() as connection:
-        await connection.execute(text("TRUNCATE users, workspaces, memberships, invites CASCADE"))
+        await connection.execute(
+            text("TRUNCATE users, workspaces, memberships, invites, deleted_workspaces CASCADE")
+        )
     await dispose_engine()
 
 
@@ -1127,6 +1132,34 @@ class GatedWorkspaces(SqlWorkspaceRepository):
     async def delete(self, workspace_id: uuid.UUID) -> None:
         await self._gate.meet()
         await super().delete(workspace_id)
+
+
+class FailingCommitUnitOfWork(SqlAlchemyUnitOfWork):
+    async def commit(self) -> None:
+        raise ConnectionError("lost before the commit")
+
+
+async def _living_and_noted(
+    factory: async_sessionmaker[AsyncSession], workspace_id: uuid.UUID
+) -> tuple[bool, bool]:
+    async with factory() as session:
+        living = await SqlWorkspaceRepository(session).find([workspace_id])
+        noted = await SqlDeletedWorkspaceRepository(session).find([workspace_id])
+    return bool(living), bool(noted)
+
+
+async def test_deletion_and_its_note_are_saved_only_together(
+    committing_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    workspace_id, owner, _, _ = await _kitchen(committing_factory)
+    access = await _access(committing_factory, workspace_id, owner)
+
+    with pytest.raises(ConnectionError):
+        await delete_workspace(access, FailingCommitUnitOfWork(committing_factory), FakeAudit())
+    assert await _living_and_noted(committing_factory, workspace_id) == (True, False)
+
+    await delete_workspace(access, SqlAlchemyUnitOfWork(committing_factory), FakeAudit())
+    assert await _living_and_noted(committing_factory, workspace_id) == (False, True)
 
 
 class GatedDeletionUnitOfWork(SqlAlchemyUnitOfWork):

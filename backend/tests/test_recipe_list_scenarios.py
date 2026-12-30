@@ -1,11 +1,14 @@
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from catalog_fakes import FakeCatalogUnitOfWork, FakeIngredients, FakeRecipes
+from catalog_fakes import FakeCatalogUnitOfWork, FakeImageUrls, FakeIngredients, FakeRecipes
 
-from app.modules.catalog.domain.enums import RecipeSort
+from app.modules.catalog.domain.enums import ImageStatus, RecipeSort
 from app.modules.catalog.service.dto import (
+    ImageDTO,
+    ImageUrlsDTO,
     RecipeCursorDTO,
     RecipeFiltersDTO,
     RecipePageDTO,
@@ -44,7 +47,7 @@ async def _list(
     title: str = "",
 ) -> RecipePageDTO:
     uow = FakeCatalogUnitOfWork(recipes.ingredients, recipes=recipes)
-    return await list_recipes(ACCESS, sort, filters, title, after, limit, uow)
+    return await list_recipes(ACCESS, sort, filters, title, after, limit, uow, FakeImageUrls())
 
 
 @pytest.fixture
@@ -126,3 +129,15 @@ async def test_title_without_a_single_word_finds_nothing_and_asks_nothing(
 
     assert page == RecipePageDTO(items=(), next_cursor=None)
     assert recipes.asked == []
+
+
+async def test_ready_images_of_the_page_get_their_addresses(recipes: FakeRecipes) -> None:
+    ready = ImageDTO(uuid.uuid7(), ImageStatus.READY, 1)
+    pending = ImageDTO(uuid.uuid7(), ImageStatus.PENDING, 1)
+    first, second, third = _summaries(3)
+    recipes.summaries = [replace(first, image=ready), replace(second, image=pending), third]
+
+    page = await _list(recipes, limit=3)
+
+    urls = ImageUrlsDTO(small=f"small/{ready.id}", large=f"large/{ready.id}")
+    assert [item.image for item in page.items] == [replace(ready, urls=urls), pending, None]

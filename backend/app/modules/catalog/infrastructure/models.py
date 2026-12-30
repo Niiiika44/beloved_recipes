@@ -1,7 +1,9 @@
 import uuid
+from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    DateTime,
     Enum,
     ForeignKey,
     Index,
@@ -16,7 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.models import Base, IdMixin, TimestampMixin
-from app.modules.catalog.domain.enums import Unit
+from app.modules.catalog.domain.enums import ImageStatus, Unit
 
 
 class IngredientCategory(IdMixin, Base):
@@ -82,6 +84,43 @@ class IngredientAlias(Base):
     search_alias: Mapped[str] = mapped_column(String(collation="C"), primary_key=True, unique=True)
 
 
+class Image(IdMixin, TimestampMixin, Base):
+    """Model of recipe image and of its processing job"""
+
+    __tablename__ = "images"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+    )
+    status: Mapped[ImageStatus] = mapped_column(
+        Enum(ImageStatus, name="image_status", values_callable=lambda e: [m.value for m in e]),
+        default=ImageStatus.AWAITING_UPLOAD,
+        server_default=ImageStatus.AWAITING_UPLOAD.value,
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    declared_bytes: Mapped[int]
+    stored_bytes: Mapped[int | None]
+    width: Mapped[int | None]
+    height: Mapped[int | None]
+    attempts: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None]
+
+    __table_args__ = (
+        Index("images_workspace_id_status_idx", "workspace_id", "status"),
+        Index(
+            "images_available_at_pending_idx",
+            "available_at",
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+
 class Recipe(IdMixin, TimestampMixin, Base):
     """Model of recipe"""
 
@@ -94,6 +133,7 @@ class Recipe(IdMixin, TimestampMixin, Base):
     search_title: Mapped[str] = mapped_column(String(collation="C"))
     instructions: Mapped[str]
     active_time_minutes: Mapped[int | None] = mapped_column(SmallInteger)
+    image_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("images.id"), index=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), index=True
     )

@@ -88,6 +88,7 @@ async def test_created_recipe_opens_as_it_was_answered(cook: Cook) -> None:
             },
         ],
         "tag_ids": [],
+        "image": None,
     }
     assert opened.headers["cache-control"] == "no-store"
 

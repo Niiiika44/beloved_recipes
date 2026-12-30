@@ -18,6 +18,7 @@ SECTIONS = (
     "GOOGLE",
     "MAIL",
     "MAIL_WORKER",
+    "IMAGE_WORKER",
     "STORAGE",
 )
 
@@ -368,6 +369,9 @@ def test_mail_worker_values_are_read_from_env(monkeypatch: pytest.MonkeyPatch) -
         ("MAIL_WORKER__BATCH_SIZE", "0"),
         ("MAIL_WORKER__BATCH_SIZE", "-1"),
         ("MAIL_WORKER__LEASE_SECONDS", "0"),
+        ("IMAGE_WORKER__POLL_INTERVAL_SECONDS", "0"),
+        ("IMAGE_WORKER__BATCH_SIZE", "0"),
+        ("IMAGE_WORKER__LEASE_SECONDS", "0"),
     ],
 )
 def test_non_positive_mail_values_are_rejected(
@@ -702,6 +706,34 @@ def test_incomplete_storage_credentials_are_reported_by_name(
 
     with pytest.raises(ValueError, match=r"STORAGE__API_ACCESS_KEY.*STORAGE__API_SECRET_KEY"):
         storage.require_api_credentials()
+
+
+def test_worker_credentials_are_returned_as_a_pair(monkeypatch: pytest.MonkeyPatch) -> None:
+    storage = _build(
+        monkeypatch, STORAGE__WORKER_ACCESS_KEY="access", STORAGE__WORKER_SECRET_KEY="hidden-value"
+    ).storage
+
+    access_key, secret_key = storage.require_worker_credentials()
+
+    assert (access_key, secret_key.get_secret_value()) == ("access", "hidden-value")
+    assert "hidden-value" not in repr(storage)
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        {"STORAGE__API_ACCESS_KEY": "access", "STORAGE__API_SECRET_KEY": "secret"},
+        {"STORAGE__WORKER_ACCESS_KEY": "access"},
+        {"STORAGE__WORKER_SECRET_KEY": "secret"},
+    ],
+)
+def test_incomplete_worker_credentials_are_reported_by_name(
+    monkeypatch: pytest.MonkeyPatch, given: dict[str, str]
+) -> None:
+    storage = _build(monkeypatch, **given).storage
+
+    with pytest.raises(ValueError, match=r"STORAGE__WORKER_ACCESS_KEY.*STORAGE__WORKER_SECRET_KEY"):
+        storage.require_worker_credentials()
 
 
 @pytest.mark.parametrize("name", ["STORAGE__ENDPOINT_URL", "STORAGE__PUBLIC_ENDPOINT_URL"])

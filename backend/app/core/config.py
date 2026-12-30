@@ -130,6 +130,12 @@ class MailWorkerSection(_Section):
     lease_seconds: float = Field(300.0, gt=0)
 
 
+class ImageWorkerSection(_Section):
+    poll_interval_seconds: float = Field(2.0, gt=0)
+    batch_size: int = Field(1, gt=0)
+    lease_seconds: float = Field(180.0, gt=0)
+
+
 class DatabaseSection(_Section):
     host: str = "127.0.0.1"
     port: int = 5432
@@ -174,6 +180,8 @@ class StorageSection(_Section):
     bucket: str = Field("recipes", min_length=1)
     api_access_key: str | None = Field(None, min_length=1)
     api_secret_key: SecretStr | None = Field(None, min_length=1)
+    worker_access_key: str | None = Field(None, min_length=1)
+    worker_secret_key: SecretStr | None = Field(None, min_length=1)
     connect_timeout_seconds: float = Field(2.0, gt=0)
     read_timeout_seconds: float = Field(10.0, gt=0)
 
@@ -193,6 +201,14 @@ class StorageSection(_Section):
                 "STORAGE__API_ACCESS_KEY and STORAGE__API_SECRET_KEY are required to start the API"
             )
         return self.api_access_key, self.api_secret_key
+
+    def require_worker_credentials(self) -> tuple[str, SecretStr]:
+        if self.worker_access_key is None or self.worker_secret_key is None:
+            raise ValueError(
+                "STORAGE__WORKER_ACCESS_KEY and STORAGE__WORKER_SECRET_KEY are required"
+                " to start the image worker"
+            )
+        return self.worker_access_key, self.worker_secret_key
 
 
 class SecuritySection(_Section):
@@ -222,6 +238,7 @@ class Settings(BaseSettings):
     google: GoogleSection
     mail: MailSection = Field(default_factory=MailSection)
     mail_worker: MailWorkerSection = Field(default_factory=MailWorkerSection)
+    image_worker: ImageWorkerSection = Field(default_factory=ImageWorkerSection)
 
     @model_validator(mode="after")
     def _validate_prod_requirements(self) -> Self:

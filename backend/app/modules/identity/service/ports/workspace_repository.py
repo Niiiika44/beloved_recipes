@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from typing import Protocol
 from uuid import UUID
 
@@ -17,3 +18,5 @@ class WorkspaceRepository(Protocol):
     ) -> WorkspaceDTO | None: ...
 
     async def delete(self, workspace_id: UUID) -> None: ...
+
+    async def find(self, workspace_ids: Collection[UUID]) -> set[UUID]: ...

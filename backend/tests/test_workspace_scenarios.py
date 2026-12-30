@@ -499,6 +499,7 @@ async def test_owner_deletes_the_workspace_and_others_stay() -> None:
     await deletion.delete()
 
     assert deletion.remaining() == [deletion.neighbour.id]
+    assert deletion.uow.deletion_notes == {deletion.access.workspace_id: False}
     assert deletion.uow.commits == 1
 
 
@@ -511,6 +512,7 @@ async def test_deletion_locks_checks_the_role_deletes_and_audits_after_commit() 
         "lock_workspace",
         "get_role",
         "delete_workspace",
+        "note_deletion",
         "commit",
         "workspace_deleted",
     ]

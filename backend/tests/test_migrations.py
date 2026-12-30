@@ -42,6 +42,7 @@ EXPECTED_TABLES = {
     "recipe_ingredients",
     "tags",
     "recipe_tags",
+    "images",
 }
 REVISION_BEFORE_IDENTITIES = "0001"
 REVISION_BEFORE_NICKNAMES = "0002"
@@ -58,6 +59,10 @@ REVISION_BEFORE_RECIPES = "0012"
 REVISION_BEFORE_TAGS = "0013"
 REVISION_BEFORE_RECIPE_INDEXES = "0014"
 REVISION_BEFORE_SEARCH_TITLE = "0015"
+REVISION_BEFORE_IMAGES = "0016"
+REVISION_BEFORE_IMAGE_PROCESSING = "0017"
+REVISION_BEFORE_RECIPE_IMAGE = "0018"
+REVISION_BEFORE_DELETED_WORKSPACES = "0019"
 SEED_SNAPSHOT = ALEMBIC_DIR / "versions" / "data" / "0012_ingredients.json"
 PASSWORD_HASH = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo"
 
@@ -1833,6 +1838,7 @@ async def test_recipe_columns_have_agreed_types_and_nullability() -> None:
         "recipes.search_title": ("varchar", "NO", None, None),
         "recipes.instructions": ("varchar", "NO", None, None),
         "recipes.active_time_minutes": ("int2", "YES", 16, 0),
+        "recipes.image_id": ("uuid", "YES", None, None),
         "recipes.created_by": ("uuid", "YES", None, None),
         "recipes.created_at": ("timestamptz", "NO", None, None),
         "recipes.updated_at": ("timestamptz", "NO", None, None),
@@ -1859,6 +1865,7 @@ async def test_recipe_foreign_keys_have_agreed_rules() -> None:
     assert rules == {
         "recipes_workspace_id_fkey": ("c", False, False),
         "recipes_created_by_fkey": ("n", False, False),
+        "recipes_image_id_fkey": ("a", False, False),
         "recipe_ingredients_recipe_id_fkey": ("c", False, False),
         "recipe_ingredients_ingredient_id_fkey": ("a", True, True),
     }
@@ -2092,6 +2099,7 @@ async def test_every_recipe_sort_has_its_index_and_titles_a_russian_collation() 
     assert await _recipe_indexes() == {
         "recipes_pkey": "btree (id)",
         "recipes_created_by_idx": "btree (created_by)",
+        "recipes_image_id_idx": "btree (image_id)",
         "recipes_workspace_id_created_at_id_idx": "btree (workspace_id, created_at, id)",
         "recipes_workspace_id_title_id_idx": "btree (workspace_id, title, id)",
         "recipes_workspace_id_time_key_id_idx": (
@@ -2181,3 +2189,198 @@ async def test_downgrade_before_search_title_keeps_the_recipes() -> None:
         )
         assert "search_title" not in set(columns.scalars())
         assert await connection.scalar(text("SELECT title FROM recipes")) == "Рамен"
+
+
+async def _new_image(
+    connection: AsyncConnection, workspace_id: uuid.UUID, status: str = "awaiting_upload"
+) -> uuid.UUID:
+    identifier = uuid.uuid7()
+    await connection.execute(
+        text(
+            "INSERT INTO images (id, workspace_id, status, declared_bytes)"
+            " VALUES (:id, :workspace, :status, 1024)"
+        ),
+        {"id": identifier, "workspace": workspace_id, "status": status},
+    )
+    return identifier
+
+
+async def test_image_waits_for_its_file_by_default_and_goes_with_its_workspace() -> None:
+    async with get_engine().connect() as connection:
+        workspace_id = await _new_workspace(connection)
+        author = await _new_user(connection, "photo@example.org")
+        await connection.execute(
+            text(
+                "INSERT INTO images (id, workspace_id, created_by, declared_bytes)"
+                " VALUES (:id, :workspace, :author, 1024)"
+            ),
+            {"id": uuid.uuid7(), "workspace": workspace_id, "author": author},
+        )
+        await connection.execute(text("DELETE FROM users WHERE id = :id"), {"id": author})
+        row = (await connection.execute(text("SELECT status, created_by FROM images"))).one()
+        await connection.execute(
+            text("DELETE FROM workspaces WHERE id = :id"), {"id": workspace_id}
+        )
+        left = await connection.scalar(text("SELECT count(*) FROM images"))
+
+    assert tuple(row) == ("awaiting_upload", None)
+    assert left == 0
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_images_downgrade_refuses_while_there_is_one() -> None:
+    async with get_engine().begin() as connection:
+        await _new_image(connection, await _new_workspace(connection))
+
+    with pytest.raises(RuntimeError, match="Cannot downgrade: 1 images"):
+        await _migrate(command.downgrade, REVISION_BEFORE_IMAGES)
+
+    async with get_engine().connect() as connection:
+        assert "images" in await _tables(connection)
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_images_go_down_with_their_type_and_up_again() -> None:
+    await _migrate(command.downgrade, REVISION_BEFORE_IMAGES)
+    async with get_engine().connect() as connection:
+        assert "images" not in await _tables(connection)
+        assert not await _type_exists(connection, "image_status")
+
+    await _migrate(command.upgrade, "head")
+    async with get_engine().connect() as connection:
+        assert "images" in await _tables(connection)
+
+
+async def _image_columns() -> set[str]:
+    async with get_engine().connect() as connection:
+        rows = await connection.execute(
+            text("SELECT column_name FROM information_schema.columns WHERE table_name = 'images'")
+        )
+        return set(rows.scalars())
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_queued_image_survives_the_way_down_and_up_and_is_due() -> None:
+    async with get_engine().begin() as connection:
+        await _new_image(connection, await _new_workspace(connection), "pending")
+
+    await _migrate(command.downgrade, REVISION_BEFORE_IMAGE_PROCESSING)
+    before = await _image_columns()
+    await _migrate(command.upgrade, "head")
+
+    assert not {"stored_bytes", "attempts", "available_at"} & before
+    async with get_engine().connect() as connection:
+        due = await connection.execute(
+            text("SELECT attempts, available_at <= now(), locked_until FROM images")
+        )
+        assert tuple(due.one()) == (0, True, None)
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_image_processing_downgrade_refuses_while_an_image_is_ready() -> None:
+    async with get_engine().begin() as connection:
+        await _new_image(connection, await _new_workspace(connection), "ready")
+
+    with pytest.raises(RuntimeError, match="Cannot downgrade: 1 images are ready"):
+        await _migrate(command.downgrade, REVISION_BEFORE_IMAGE_PROCESSING)
+
+    assert "stored_bytes" in await _image_columns()
+
+
+async def _new_recipe_with_image(connection: AsyncConnection) -> tuple[uuid.UUID, uuid.UUID]:
+    workspace_id = await _new_workspace(connection)
+    image_id = await _new_image(connection, workspace_id, "failed")
+    recipe_id = await _new_recipe(connection, workspace_id)
+    await connection.execute(
+        text("UPDATE recipes SET image_id = :image WHERE id = :recipe"),
+        {"image": image_id, "recipe": recipe_id},
+    )
+    return workspace_id, image_id
+
+
+async def test_image_of_a_recipe_goes_only_with_the_whole_workspace() -> None:
+    async with get_engine().connect() as connection:
+        workspace_id, image_id = await _new_recipe_with_image(connection)
+        savepoint = await connection.begin_nested()
+        with pytest.raises(IntegrityError, match="recipes_image_id_fkey"):
+            await connection.execute(text("DELETE FROM images WHERE id = :id"), {"id": image_id})
+        await savepoint.rollback()
+
+        await connection.execute(
+            text("DELETE FROM workspaces WHERE id = :id"), {"id": workspace_id}
+        )
+
+        left = await connection.scalar(
+            text("SELECT (SELECT count(*) FROM images) + (SELECT count(*) FROM recipes)")
+        )
+    assert left == 0
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_recipe_image_downgrade_refuses_while_a_recipe_has_one() -> None:
+    async with get_engine().begin() as connection:
+        await _new_recipe_with_image(connection)
+
+    with pytest.raises(RuntimeError, match="Cannot downgrade: 1 recipes have an image"):
+        await _migrate(command.downgrade, REVISION_BEFORE_RECIPE_IMAGE)
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_recipe_image_goes_down_and_up_with_recipes_in_place() -> None:
+    async with get_engine().begin() as connection:
+        await _new_recipe(connection, await _new_workspace(connection))
+
+    await _migrate(command.downgrade, REVISION_BEFORE_RECIPE_IMAGE)
+    await _migrate(command.upgrade, "head")
+
+    async with get_engine().connect() as connection:
+        row = await connection.execute(text("SELECT title, image_id FROM recipes"))
+        assert tuple(row.one()) == ("Рамен", None)
+    assert (await _recipe_indexes())["recipes_image_id_idx"] == "btree (image_id)"
+
+
+async def _note_deletion(connection: AsyncConnection, finished: bool) -> None:
+    await connection.execute(
+        text(
+            "INSERT INTO deleted_workspaces (workspace_id, files_deleted_at)"
+            " VALUES (:id, CASE WHEN :finished THEN now() END)"
+        ),
+        {"id": uuid.uuid7(), "finished": finished},
+    )
+
+
+async def test_deletion_note_needs_no_workspace() -> None:
+    async with get_engine().connect() as connection:
+        await _note_deletion(connection, finished=False)
+        row = await connection.execute(
+            text(
+                "SELECT deleted_at = now(), files_deleted_at IS NULL,"
+                " (SELECT count(*) FROM pg_constraint WHERE contype = 'f'"
+                " AND conrelid = 'deleted_workspaces'::regclass) FROM deleted_workspaces"
+            )
+        )
+        assert tuple(row.one()) == (True, True, 0)
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_deleted_workspaces_downgrade_refuses_while_files_wait() -> None:
+    async with get_engine().begin() as connection:
+        await _note_deletion(connection, finished=True)
+        await _note_deletion(connection, finished=False)
+
+    with pytest.raises(RuntimeError, match="files of 1 workspaces are not deleted yet"):
+        await _migrate(command.downgrade, REVISION_BEFORE_DELETED_WORKSPACES)
+    async with get_engine().begin() as connection:
+        await connection.execute(text("DELETE FROM deleted_workspaces"))
+
+
+@pytest.mark.usefixtures("_restores_head")
+async def test_deleted_workspaces_go_down_and_up_when_the_files_are_gone() -> None:
+    async with get_engine().begin() as connection:
+        await _note_deletion(connection, finished=True)
+
+    await _migrate(command.downgrade, REVISION_BEFORE_DELETED_WORKSPACES)
+    await _migrate(command.upgrade, "head")
+
+    async with get_engine().connect() as connection:
+        assert await connection.scalar(text("SELECT count(*) FROM deleted_workspaces")) == 0

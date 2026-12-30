@@ -1,5 +1,6 @@
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -10,8 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.core.text import search_key
-from app.modules.catalog.domain.enums import Unit
+from app.modules.catalog.domain.enums import ImageStatus, RecipeSort, Unit
 from app.modules.catalog.infrastructure.models import (
+    Image,
     Ingredient,
     Recipe,
     RecipeIngredient,
@@ -21,7 +23,12 @@ from app.modules.catalog.infrastructure.models import (
 from app.modules.catalog.infrastructure.repositories.ingredients import SqlIngredientRepository
 from app.modules.catalog.infrastructure.repositories.recipes import SqlRecipeRepository
 from app.modules.catalog.infrastructure.repositories.tags import SqlTagRepository
-from app.modules.catalog.service.dto import RecipeInputDTO, RecipeLineInputDTO
+from app.modules.catalog.service.dto import (
+    ImageDTO,
+    RecipeFiltersDTO,
+    RecipeInputDTO,
+    RecipeLineInputDTO,
+)
 from app.modules.identity.infrastructure.models import User, Workspace
 
 KEY = " рамен"
@@ -420,3 +427,36 @@ async def test_search_title_is_written_on_creation_and_replacement(session: Asyn
     assert created == " рамен"
     assert await written(recipe.id) == " борщ"
     assert await written(neighbour.id) == " сосед"
+
+
+async def test_recipe_is_read_with_its_image(session: AsyncSession) -> None:
+    workspace_id, author = await _workspace(session), await _user(session)
+    images = [
+        Image(workspace_id=workspace_id, declared_bytes=9, status=status, width=30, height=20)
+        for status in (ImageStatus.READY, ImageStatus.PENDING)
+    ]
+    session.add_all(images)
+    await session.flush()
+    first, second = (ImageDTO(image.id, image.status, 9, 30, 20) for image in images)
+    repository = SqlRecipeRepository(session)
+
+    created = await repository.create(
+        workspace_id, author, replace(_recipe(), image_id=first.id), KEY
+    )
+    assert created.image == first
+    assert await repository.get(workspace_id, created.id) == created
+
+    replaced = await repository.replace(created.id, replace(_recipe(), image_id=second.id), KEY)
+    assert replaced.image == second
+    assert await repository.get(workspace_id, created.id) == replaced
+    [listed] = await repository.list_page(
+        workspace_id, RecipeSort.NEWEST, RecipeFiltersDTO((), (), (), None), (), None, 10
+    )
+    assert listed.image == second
+
+    cleared = await repository.replace(created.id, _recipe(), KEY)
+    assert cleared.image is None
+    [listed] = await repository.list_page(
+        workspace_id, RecipeSort.NEWEST, RecipeFiltersDTO((), (), (), None), (), None, 10
+    )
+    assert listed.image is None

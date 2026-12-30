@@ -108,6 +108,19 @@ class Workspace(IdMixin, TimestampMixin, Base):
     )
 
 
+class DeletedWorkspace(Base):
+    """Note that files of a deleted workspace are to be deleted as well"""
+
+    __tablename__ = "deleted_workspaces"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    deleted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+    files_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Membership(Base):
     """Model of user's memberships in workspaces"""
 

@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from typing import Any
 from uuid import UUID
 
@@ -66,3 +67,7 @@ class SqlWorkspaceRepository:
     async def delete(self, workspace_id: UUID) -> None:
         query = delete(Workspace).where(Workspace.id == workspace_id)
         await self._session.execute(query)
+
+    async def find(self, workspace_ids: Collection[UUID]) -> set[UUID]:
+        query = select(Workspace.id).where(Workspace.id.in_(workspace_ids))
+        return set(await self._session.scalars(query))

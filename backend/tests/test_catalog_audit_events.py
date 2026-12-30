@@ -107,3 +107,46 @@ def test_tag_events_name_who_where_and_which_tag() -> None:
         {"event": "audit.tag_renamed", **common},
         {"event": "audit.tag_deleted", **common},
     ]
+
+
+def test_image_event_names_who_where_and_which_image() -> None:
+    workspace_id, user_id, image_id = uuid.uuid7(), uuid.uuid7(), uuid.uuid7()
+    audit: AuditEvents = StructlogAuditEvents()
+
+    with structlog.testing.capture_logs() as records:
+        audit.image_upload_requested(workspace_id, user_id, image_id)
+
+    assert records == [
+        {
+            "event": "audit.image_upload_requested",
+            "workspace_id": str(workspace_id),
+            "user_id": str(user_id),
+            "image_id": str(image_id),
+            "log_level": "info",
+        }
+    ]
+
+
+def test_processing_events_name_the_image_and_the_outcome() -> None:
+    workspace_id, image_id = uuid.uuid7(), uuid.uuid7()
+    audit: AuditEvents = StructlogAuditEvents()
+
+    with structlog.testing.capture_logs() as records:
+        audit.image_processed(workspace_id, image_id, 1280, 960, 777)
+        audit.image_rejected(workspace_id, image_id, "decode_error")
+
+    common = {
+        "workspace_id": str(workspace_id),
+        "image_id": str(image_id),
+        "log_level": "info",
+    }
+    assert records == [
+        {
+            "event": "audit.image_processed",
+            "width": 1280,
+            "height": 960,
+            "stored_bytes": 777,
+            **common,
+        },
+        {"event": "audit.image_rejected", "reason": "decode_error", **common},
+    ]

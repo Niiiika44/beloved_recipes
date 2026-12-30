@@ -8,6 +8,7 @@ from catalog_fakes import (
     FakeCatalogAudit,
     FakeCatalogUnitOfWork,
     FakeGuard,
+    FakeImageUrls,
     FakeIngredients,
     FakeRecipes,
     FakeTags,
@@ -19,7 +20,7 @@ from app.core.exceptions import (
     QuotaExceededError,
     WorkspaceNotFoundError,
 )
-from app.modules.catalog.domain.enums import Unit
+from app.modules.catalog.domain.enums import ImageStatus, Unit
 from app.modules.catalog.domain.exceptions import (
     InvalidActiveTimeError,
     InvalidAmountError,
@@ -28,12 +29,14 @@ from app.modules.catalog.domain.exceptions import (
     RecipeNotFoundError,
     TooManyIngredientsError,
     TooManyTagsError,
+    UnknownImageError,
     UnknownIngredientError,
     UnknownTagError,
 )
 from app.modules.catalog.domain.quotas import RECIPES_PER_WORKSPACE
 from app.modules.catalog.service.dto import (
     FieldChangeDTO,
+    ImageUrlsDTO,
     RecipeChangesDTO,
     RecipeDTO,
     RecipeInputDTO,
@@ -58,8 +61,14 @@ class Kitchen:
         self.guard = FakeGuard(workspace, member)
         self.recipes = FakeRecipes(self.ingredients)
         self.tags = FakeTags()
+        self.images = self.recipes.images
+        self.urls = FakeImageUrls()
         self.uow = FakeCatalogUnitOfWork(
-            self.ingredients, guard=self.guard, recipes=self.recipes, tags=self.tags
+            self.ingredients,
+            guard=self.guard,
+            recipes=self.recipes,
+            tags=self.tags,
+            images=self.images,
         )
         self.audit = FakeCatalogAudit()
         self.salt = self.ingredients.keep("Соль")
@@ -72,10 +81,10 @@ class Kitchen:
         ]
 
     async def create(self, recipe: RecipeInputDTO, quota: int = 500) -> RecipeDTO:
-        return await create_recipe(self.access, recipe, self.uow, self.audit, quota)
+        return await create_recipe(self.access, recipe, self.uow, self.audit, self.urls, quota)
 
     async def update(self, recipe_id: uuid.UUID, changes: RecipeChangesDTO) -> RecipeDTO:
-        return await update_recipe(self.access, recipe_id, changes, self.uow, self.audit)
+        return await update_recipe(self.access, recipe_id, changes, self.uow, self.audit, self.urls)
 
     def current(self, recipe_id: uuid.UUID) -> RecipeDTO:
         return self.recipes.stored[recipe_id][1]
@@ -256,7 +265,7 @@ async def test_recipe_is_read_without_any_lock(kitchen: Kitchen) -> None:
     created = await kitchen.create(_recipe(_line(kitchen.kimchi.id)))
     kitchen.guard.calls.clear()
 
-    found = await get_recipe(kitchen.access, created.id, kitchen.uow)
+    found = await get_recipe(kitchen.access, created.id, kitchen.uow, kitchen.urls)
 
     assert found == created
     assert kitchen.guard.calls == []
@@ -269,9 +278,9 @@ async def test_recipe_of_another_workspace_is_not_found(kitchen: Kitchen) -> Non
     )
 
     with pytest.raises(RecipeNotFoundError):
-        await get_recipe(stranger, created.id, kitchen.uow)
+        await get_recipe(stranger, created.id, kitchen.uow, kitchen.urls)
     with pytest.raises(RecipeNotFoundError):
-        await get_recipe(kitchen.access, uuid.uuid7(), kitchen.uow)
+        await get_recipe(kitchen.access, uuid.uuid7(), kitchen.uow, kitchen.urls)
 
 
 def _pair[T](old: T, new: T) -> FieldChangeDTO[T]:
@@ -468,7 +477,7 @@ async def test_edit_of_a_missing_recipe_finds_nothing(kitchen: Kitchen, ramen: R
     with pytest.raises(RecipeNotFoundError):
         await kitchen.update(uuid.uuid7(), stale)
     with pytest.raises(RecipeNotFoundError):
-        await update_recipe(stranger, ramen.id, stale, kitchen.uow, kitchen.audit)
+        await update_recipe(stranger, ramen.id, stale, kitchen.uow, kitchen.audit, kitchen.urls)
 
     assert kitchen.current(ramen.id) == ramen
 
@@ -682,3 +691,99 @@ async def test_search_title_follows_the_title(kitchen: Kitchen) -> None:
 
     assert (created_key, renamed_key) == (" салат оливье", " ежики")
     assert kitchen.recipes.search_titles[recipe.id] == " ежики"
+
+
+def _photo(kitchen: Kitchen, status: ImageStatus = ImageStatus.PENDING) -> uuid.UUID:
+    return kitchen.images.keep(kitchen.access.workspace_id, status).id
+
+
+def _with_photo(image_id: uuid.UUID | None) -> RecipeInputDTO:
+    return RecipeInputDTO("Рамен", "", None, (), image_id=image_id)
+
+
+def _swap(old: uuid.UUID | None, new: uuid.UUID | None) -> RecipeChangesDTO:
+    return RecipeChangesDTO(image_id=FieldChangeDTO(old, new))
+
+
+@pytest.mark.parametrize(
+    "status", [ImageStatus.AWAITING_UPLOAD, ImageStatus.PENDING, ImageStatus.READY]
+)
+async def test_recipe_takes_an_image_without_waiting_for_its_processing(
+    kitchen: Kitchen, status: ImageStatus
+) -> None:
+    image_id = _photo(kitchen, status)
+
+    created = await kitchen.create(_with_photo(image_id))
+    opened = await get_recipe(kitchen.access, created.id, kitchen.uow, kitchen.urls)
+
+    assert created.image is not None
+    assert (created.image.id, created.image.status) == (image_id, status)
+    ready = ImageUrlsDTO(small=f"small/{image_id}", large=f"large/{image_id}")
+    assert created.image.urls == (ready if status is ImageStatus.READY else None)
+    assert opened == created
+
+
+@pytest.mark.parametrize("status", [ImageStatus.FAILED, ImageStatus.DELETING])
+async def test_unusable_image_is_unknown(kitchen: Kitchen, status: ImageStatus) -> None:
+    foreign = kitchen.images.keep(uuid.uuid7(), ImageStatus.READY).id
+
+    for image_id in (_photo(kitchen, status), foreign, uuid.uuid7()):
+        with pytest.raises(UnknownImageError) as refused:
+            await kitchen.create(_with_photo(image_id))
+        assert refused.value.loc == ("image_id",)
+
+    assert kitchen.untouched()
+
+
+async def test_replaced_image_is_released_and_the_new_one_is_not(kitchen: Kitchen) -> None:
+    old, new = _photo(kitchen), _photo(kitchen)
+    recipe = await kitchen.create(_with_photo(old))
+
+    updated = await kitchen.update(recipe.id, _swap(old, new))
+
+    assert updated.image is not None
+    assert updated.image.id == new
+    assert kitchen.images.released == [old]
+    assert kitchen.audit.events[-1][-1] == "image_id"
+
+
+async def test_removed_image_is_released(kitchen: Kitchen) -> None:
+    old = _photo(kitchen)
+    recipe = await kitchen.create(_with_photo(old))
+
+    updated = await kitchen.update(recipe.id, _swap(old, None))
+
+    assert updated.image is None
+    assert kitchen.images.released == [old]
+
+
+async def test_deleted_recipe_releases_its_image(kitchen: Kitchen) -> None:
+    image_id = _photo(kitchen)
+    recipe = await kitchen.create(_with_photo(image_id))
+
+    await delete_recipe(kitchen.access, recipe.id, kitchen.uow, kitchen.audit)
+
+    assert kitchen.images.released == [image_id]
+
+
+async def test_edit_of_another_field_keeps_even_a_failed_image(kitchen: Kitchen) -> None:
+    image_id = _photo(kitchen)
+    recipe = await kitchen.create(_with_photo(image_id))
+    kitchen.images.set_status(image_id, ImageStatus.FAILED)
+
+    updated = await kitchen.update(
+        recipe.id, RecipeChangesDTO(title=FieldChangeDTO("Рамен", "Мисо-рамен"))
+    )
+
+    assert updated.image is not None
+    assert updated.image.status is ImageStatus.FAILED
+    assert kitchen.images.released == []
+
+
+async def test_image_changed_by_someone_else_is_a_conflict(kitchen: Kitchen) -> None:
+    recipe = await kitchen.create(_with_photo(_photo(kitchen)))
+
+    with pytest.raises(EditConflictError) as refused:
+        await kitchen.update(recipe.id, _swap(None, _photo(kitchen)))
+
+    assert refused.value.fields == ("image_id",)

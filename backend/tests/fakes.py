@@ -32,6 +32,9 @@ from app.modules.identity.service.dto import (
     WorkspaceDTO,
     WorkspaceMemberDTO,
 )
+from app.modules.identity.service.ports.deleted_workspace_repository import (
+    DeletedWorkspaceRepository,
+)
 from app.modules.identity.service.ports.email_job_repository import EmailJobRepository
 from app.modules.identity.service.ports.invite_repository import InviteRepository
 from app.modules.identity.service.ports.membership_repository import MembershipRepository
@@ -223,6 +226,30 @@ class FakeEmailJobs:
         self._uow.purged.append(("email_jobs", older_than))
 
 
+class FakeDeletedWorkspaces:
+    def __init__(self, uow: FakeUnitOfWork) -> None:
+        self._uow = uow
+
+    async def add(self, workspace_id: uuid.UUID) -> None:
+        self._uow.record("note_deletion")
+        self._uow.deletion_notes[workspace_id] = False
+
+    async def list_unfinished(self, limit: int) -> list[uuid.UUID]:
+        return [key for key, finished in self._uow.deletion_notes.items() if not finished][:limit]
+
+    async def list_finished(self) -> list[uuid.UUID]:
+        return [key for key, finished in self._uow.deletion_notes.items() if finished]
+
+    async def finish(self, workspace_id: uuid.UUID) -> None:
+        self._uow.deletion_notes[workspace_id] = True
+
+    async def purge_finished(self, older_than: timedelta) -> None:
+        self._uow.purged.append(("deleted_workspaces", older_than))
+
+    async def find(self, workspace_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
+        return set(workspace_ids) & set(self._uow.deletion_notes)
+
+
 class FakeWorkspaces:
     def __init__(self, uow: FakeUnitOfWork) -> None:
         self._uow = uow
@@ -258,6 +285,9 @@ class FakeWorkspaces:
         )
         self._uow.workspace_records[workspace_id] = updated
         return updated
+
+    async def find(self, workspace_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
+        return set(workspace_ids) & set(self._uow.workspace_records)
 
     async def delete(self, workspace_id: uuid.UUID) -> None:
         self._uow.record("delete_workspace")
@@ -459,6 +489,7 @@ class FakeUnitOfWork:
     passwords: PasswordRepository
     email_jobs: EmailJobRepository
     workspaces: WorkspaceRepository
+    deleted_workspaces: DeletedWorkspaceRepository
     memberships: MembershipRepository
     invites: InviteRepository
 
@@ -471,6 +502,7 @@ class FakeUnitOfWork:
         self.stored = {user.id: user for user in users}
         self.membership_records = dict(memberships or {})
         self.workspace_records: dict[uuid.UUID, WorkspaceDTO] = {}
+        self.deletion_notes: dict[uuid.UUID, bool] = {}
         self.membership_conflict = False
         self.member_rows: dict[uuid.UUID, list[WorkspaceMemberDTO]] = {}
         self.member_limits: list[int] = []
@@ -498,6 +530,7 @@ class FakeUnitOfWork:
         self.passwords = FakePasswords(self)
         self.email_jobs = FakeEmailJobs(self)
         self.workspaces = FakeWorkspaces(self)
+        self.deleted_workspaces = FakeDeletedWorkspaces(self)
         self.memberships = FakeMemberships(self)
         self.invites = FakeInvites(self)
 

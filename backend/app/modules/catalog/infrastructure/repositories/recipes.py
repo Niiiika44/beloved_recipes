@@ -11,13 +11,16 @@ from app.modules.catalog.domain.enums import RecipeSort
 from app.modules.catalog.infrastructure.models import (
     RECIPE_TIME_KEY,
     RECIPE_TIME_UNKNOWN,
+    Image,
     Ingredient,
     IngredientCategory,
     Recipe,
     RecipeIngredient,
     RecipeTag,
 )
+from app.modules.catalog.infrastructure.repositories.images import image_dto
 from app.modules.catalog.service.dto import (
+    ImageDTO,
     IngredientDTO,
     RecipeCursorDTO,
     RecipeDTO,
@@ -131,6 +134,18 @@ class SqlRecipeRepository:
         result = await self._session.execute(query)
         return tuple(result.scalars())
 
+    async def _image(self, image_id: UUID | None) -> ImageDTO | None:
+        if image_id is None:
+            return None
+        return (await self._images([image_id])).get(image_id)
+
+    async def _images(self, image_ids: Collection[UUID]) -> dict[UUID, ImageDTO]:
+        if not image_ids:
+            return {}
+        query = select(Image).where(Image.id.in_(image_ids))
+        result = await self._session.execute(query.execution_options(populate_existing=True))
+        return {image.id: image_dto(image) for image in result.scalars()}
+
     async def _tags_by_recipe(self, recipe_ids: Collection[UUID]) -> dict[UUID, tuple[UUID, ...]]:
         query = (
             select(RecipeTag.recipe_id, RecipeTag.tag_id)
@@ -154,7 +169,11 @@ class SqlRecipeRepository:
         key = SORT_KEYS[sort]
         descending = sort is RecipeSort.NEWEST
         query = select(
-            Recipe.id, Recipe.title, Recipe.active_time_minutes, Recipe.created_at
+            Recipe.id,
+            Recipe.title,
+            Recipe.active_time_minutes,
+            Recipe.created_at,
+            Recipe.image_id,
         ).where(Recipe.workspace_id == workspace_id, *_conditions(filters, words))
         if after is not None:
             place = tuple_(key, Recipe.id)
@@ -168,6 +187,7 @@ class SqlRecipeRepository:
         if not rows:
             return []
         tags = await self._tags_by_recipe([row.id for row in rows])
+        images = await self._images([row.image_id for row in rows if row.image_id is not None])
         return [
             RecipeSummaryDTO(
                 id=row.id,
@@ -175,6 +195,7 @@ class SqlRecipeRepository:
                 active_time_minutes=row.active_time_minutes,
                 tag_ids=tags.get(row.id, ()),
                 created_at=row.created_at,
+                image=images.get(row.image_id),
             )
             for row in rows
         ]
@@ -194,6 +215,7 @@ class SqlRecipeRepository:
                 search_title=search_title,
                 instructions=recipe.instructions,
                 active_time_minutes=recipe.active_time_minutes,
+                image_id=recipe.image_id,
                 created_by=user_id,
                 created_at=func.now(),
                 updated_at=func.now(),
@@ -212,6 +234,7 @@ class SqlRecipeRepository:
             active_time_minutes=recipe.active_time_minutes,
             ingredients=await self._lines(recipe_id),
             tag_ids=await self._tag_ids(recipe_id),
+            image=await self._image(recipe.image_id),
         )
 
     async def replace(
@@ -225,6 +248,7 @@ class SqlRecipeRepository:
                 search_title=search_title,
                 instructions=recipe.instructions,
                 active_time_minutes=recipe.active_time_minutes,
+                image_id=recipe.image_id,
                 updated_at=func.now(),
             )
         )
@@ -241,6 +265,7 @@ class SqlRecipeRepository:
             active_time_minutes=recipe.active_time_minutes,
             ingredients=await self._lines(recipe_id),
             tag_ids=await self._tag_ids(recipe_id),
+            image=await self._image(recipe.image_id),
         )
 
     async def delete(self, workspace_id: UUID, recipe_id: UUID) -> bool:
@@ -276,7 +301,11 @@ class SqlRecipeRepository:
 
     async def get(self, workspace_id: UUID, recipe_id: UUID) -> RecipeDTO | None:
         query = select(
-            Recipe.id, Recipe.title, Recipe.instructions, Recipe.active_time_minutes
+            Recipe.id,
+            Recipe.title,
+            Recipe.instructions,
+            Recipe.active_time_minutes,
+            Recipe.image_id,
         ).where(Recipe.workspace_id == workspace_id, Recipe.id == recipe_id)
         result = await self._session.execute(query)
         recipe = result.one_or_none()
@@ -289,4 +318,9 @@ class SqlRecipeRepository:
             active_time_minutes=recipe.active_time_minutes,
             ingredients=await self._lines(recipe_id),
             tag_ids=await self._tag_ids(recipe_id),
+            image=await self._image(recipe.image_id),
         )
+
+    async def find_used_images(self, image_ids: Collection[UUID]) -> set[UUID]:
+        query = select(Recipe.image_id).where(Recipe.image_id.in_(image_ids))
+        return {image_id for image_id in await self._session.scalars(query) if image_id is not None}

@@ -1,7 +1,7 @@
 APP_PORT=8000
 
 help:
-	@echo "Available targets: up, down, migrate, run, test, lint, worker."
+	@echo "Available targets: up, down, migrate, run, test, lint, worker, images."
 
 up:
 	docker compose -f infra/docker-compose.yml up -d --wait
@@ -20,4 +20,6 @@ lint:
 	uv run --directory backend mypy app tests scripts
 worker:
 	uv run --directory backend python -m app.workers.worker
-.PHONY: up down migrate run test lint worker
+images:
+	docker compose -f infra/docker-compose.yml up --build images
+.PHONY: up down migrate run test lint worker images

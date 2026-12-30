@@ -31,3 +31,16 @@ class MatchRank(IntEnum):
     NAME_START = 1
     ALIAS_START = 2
     WORD_START = 3
+
+
+class ImageStatus(StrEnum):
+    AWAITING_UPLOAD = "awaiting_upload"
+    PENDING = "pending"
+    READY = "ready"
+    FAILED = "failed"
+    DELETING = "deleting"
+
+
+class ImageSize(StrEnum):
+    SMALL = "400"
+    LARGE = "1280"

@@ -14,6 +14,7 @@ from app.modules.catalog.domain.filters import (
     TITLE_QUERY_MAX_LENGTH,
 )
 from app.modules.catalog.domain.recipes import ACTIVE_TIME_MAX_MINUTES, RECIPE_TITLE_MAX_LENGTH
+from app.modules.catalog.routes.schemas.images import ImageCardResponse, ImageResponse
 from app.modules.catalog.routes.schemas.ingredients import IngredientResponse
 
 
@@ -44,6 +45,9 @@ class CreateRecipeRequest(BaseModel):
     tag_ids: list[UUID] = Field(
         default_factory=list, description="Up to 10 tags of this workspace; repeats are ignored"
     )
+    image_id: UUID | None = Field(
+        None, description="Image of this workspace, processed or not yet; null for none"
+    )
 
 
 class FieldChange[T](BaseModel):
@@ -71,6 +75,9 @@ class UpdateRecipeRequest(BaseModel):
         description="Omit to keep the tags; only the difference between old and new is applied,"
         " so tags never cause a conflict",
     )
+    image_id: FieldChange[UUID | None] | None = Field(
+        None, description="Omit to keep the image; new null takes it off"
+    )
 
 
 class RecipeLineResponse(BaseModel):
@@ -91,6 +98,7 @@ class RecipeResponse(BaseModel):
     )
     ingredients: list[RecipeLineResponse] = Field(..., description="Lines in their order")
     tag_ids: list[UUID] = Field(..., description="Tags of the recipe; names are in the tag list")
+    image: ImageResponse | None = Field(..., description="Image of the recipe; null if none")
 
 
 class RecipeListQuery(BaseModel):
@@ -143,6 +151,7 @@ class RecipeSummaryResponse(BaseModel):
         ..., description="Active cooking time in minutes; null if unknown"
     )
     tag_ids: list[UUID] = Field(..., description="Tags of the recipe; names are in the tag list")
+    image: ImageCardResponse | None = Field(..., description="Image of the recipe; null if none")
 
 
 class RecipePageResponse(BaseModel):

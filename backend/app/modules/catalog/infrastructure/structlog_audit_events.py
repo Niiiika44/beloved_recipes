@@ -62,6 +62,34 @@ class StructlogAuditEvents:
             recipe_id=str(recipe_id),
         )
 
+    def image_upload_requested(self, workspace_id: UUID, user_id: UUID, image_id: UUID) -> None:
+        self._logger.info(
+            "audit.image_upload_requested",
+            workspace_id=str(workspace_id),
+            user_id=str(user_id),
+            image_id=str(image_id),
+        )
+
+    def image_processed(
+        self, workspace_id: UUID, image_id: UUID, width: int, height: int, size: int
+    ) -> None:
+        self._logger.info(
+            "audit.image_processed",
+            workspace_id=str(workspace_id),
+            image_id=str(image_id),
+            width=width,
+            height=height,
+            stored_bytes=size,
+        )
+
+    def image_rejected(self, workspace_id: UUID, image_id: UUID, reason: str) -> None:
+        self._logger.info(
+            "audit.image_rejected",
+            workspace_id=str(workspace_id),
+            image_id=str(image_id),
+            reason=reason,
+        )
+
     def tag_created(self, workspace_id: UUID, user_id: UUID, tag_id: UUID) -> None:
         self._logger.info(
             "audit.tag_created",

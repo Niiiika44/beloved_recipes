@@ -15,6 +15,7 @@ services:
       POSTGRES_USER: ${DB__USER:?err}
       POSTGRES_PASSWORD: ${DB__PASSWORD:?err}
       POSTGRES_DB: ${DB__NAME:?err}
+    networks: [default, images]
     ports:
       - "127.0.0.1:${DB__PORT:?err}:5432"
     volumes:
@@ -67,6 +68,7 @@ services:
     configs:
       - source: storage_identities
         target: /etc/seaweedfs/s3.json
+    networks: [default, images]
     ports:
       - "127.0.0.1:${STORAGE_PORT:?err}:8333"
     volumes:
@@ -98,6 +100,40 @@ services:
         --aws-sigv4 aws:amz:us-east-1:s3 --user "$$ACCESS_KEY:$$SECRET_KEY"
         -X PUT --data-binary @/lifecycle.xml
         "http://storage:8333/$$BUCKET?lifecycle="
+
+  images:
+    build:
+      context: ../backend
+      target: images-runtime
+    profiles: [images]
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+      storage:
+        condition: service_healthy
+    environment:
+      DB__HOST: postgres
+      DB__PORT: 5432
+      DB__USER: ${DB__USER:?err}
+      DB__PASSWORD: ${DB__PASSWORD:?err}
+      DB__NAME: ${DB__NAME:?err}
+      STORAGE__ENDPOINT_URL: http://storage:8333
+      STORAGE__BUCKET: ${STORAGE__BUCKET:?err}
+      STORAGE__WORKER_ACCESS_KEY: ${STORAGE__WORKER_ACCESS_KEY:?err}
+      STORAGE__WORKER_SECRET_KEY: ${STORAGE__WORKER_SECRET_KEY:?err}
+      REDIS__PASSWORD: unused
+      SECURITY__SECRET_KEY: unused
+      GOOGLE__CLIENT_ID: unused
+      GOOGLE__CLIENT_SECRET: unused
+    networks: [images]
+    read_only: true
+    tmpfs: ["/tmp:size=128m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    pids_limit: 64
 
   neo4j:
     image: neo4j:5-community-ubi10@sha256:e94e5440ea760e2f96457fa90224c26771d4d0c5cd65bf9e1da6aa812db2f776
@@ -178,8 +214,15 @@ configs:
          "actions": ["Admin", "Read", "Write", "List", "Tagging"]},
         {"name": "api",
          "credentials": [{"accessKey": "${STORAGE__API_ACCESS_KEY:?err}", "secretKey": "${STORAGE__API_SECRET_KEY:?err}"}],
-         "actions": ["Read:${STORAGE__BUCKET}/uploads/*", "Write:${STORAGE__BUCKET}/uploads/*", "Read:${STORAGE__BUCKET}/images/*", "List:${STORAGE__BUCKET}"]}
+         "actions": ["Read:${STORAGE__BUCKET}/uploads/*", "Write:${STORAGE__BUCKET}/uploads/*", "Read:${STORAGE__BUCKET}/images/*", "List:${STORAGE__BUCKET}"]},
+        {"name": "worker",
+         "credentials": [{"accessKey": "${STORAGE__WORKER_ACCESS_KEY:?err}", "secretKey": "${STORAGE__WORKER_SECRET_KEY:?err}"}],
+         "actions": ["Read:${STORAGE__BUCKET}/uploads/*", "Write:${STORAGE__BUCKET}/uploads/*", "Read:${STORAGE__BUCKET}/images/*", "Write:${STORAGE__BUCKET}/images/*", "List:${STORAGE__BUCKET}"]}
       ]}
+
+networks:
+  images:
+    internal: true
 
 volumes:
   postgres_data:

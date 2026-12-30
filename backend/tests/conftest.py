@@ -8,6 +8,7 @@ import pytest
 from alembic.config import Config
 from fastapi import FastAPI
 from redis.asyncio import Redis
+from seaweed import running_storage
 from sqlalchemy import text
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.redis import RedisContainer
@@ -53,6 +54,12 @@ def postgres() -> Iterator[PostgresContainer]:
 def redis_server() -> Iterator[RedisContainer]:
     with RedisContainer("redis:7-alpine", password=REDIS_TEST_PASSWORD) as container:
         yield container
+
+
+@pytest.fixture(scope="session")
+def storage_url() -> Iterator[str]:
+    with running_storage() as url:
+        yield url
 
 
 @pytest.fixture(scope="session")
@@ -113,6 +120,7 @@ async def app(migrated_schema: None, _point_redis_at_container: None) -> AsyncIt
         await connection.execute(text("DELETE FROM workspaces"))
         await connection.execute(text("DELETE FROM users"))
         await connection.execute(text("DELETE FROM released_nicknames"))
+        await connection.execute(text("DELETE FROM deleted_workspaces"))
     await dispose_engine()
     await close_redis()
 

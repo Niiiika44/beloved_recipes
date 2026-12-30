@@ -7,7 +7,13 @@ from app.api.idempotency import with_idempotency
 from app.api.pagination import decode_cursor, encode_cursor
 from app.api.paths import API_V1_PREFIX, WORKSPACES_PATH
 from app.modules.catalog.domain.enums import RecipeSort
-from app.modules.catalog.routes.dependencies import get_audit_events, get_idempotent_uow, get_uow
+from app.modules.catalog.routes.dependencies import (
+    get_audit_events,
+    get_idempotent_uow,
+    get_image_urls,
+    get_uow,
+)
+from app.modules.catalog.routes.schemas.images import ImageCardResponse
 from app.modules.catalog.routes.schemas.recipes import (
     RECIPE_CURSORS,
     CreateRecipeRequest,
@@ -27,8 +33,10 @@ from app.modules.catalog.service.dto import (
     RecipeFiltersDTO,
     RecipeInputDTO,
     RecipeLineInputDTO,
+    RecipeSummaryDTO,
 )
 from app.modules.catalog.service.ports.audit_events import AuditEvents
+from app.modules.catalog.service.ports.image_urls import ImageUrls
 from app.modules.catalog.service.ports.unit_of_work import UnitOfWork
 from app.modules.catalog.service.recipes import (
     create_recipe,
@@ -59,6 +67,23 @@ def _recipe(recipe: RecipeDTO) -> RecipeResponse:
     return RecipeResponse.model_validate(recipe, from_attributes=True)
 
 
+def _summary(recipe: RecipeSummaryDTO) -> RecipeSummaryResponse:
+    image = recipe.image
+    return RecipeSummaryResponse(
+        id=recipe.id,
+        title=recipe.title,
+        active_time_minutes=recipe.active_time_minutes,
+        tag_ids=list(recipe.tag_ids),
+        image=None
+        if image is None
+        else ImageCardResponse(
+            id=image.id,
+            status=image.status,
+            url=None if image.urls is None else image.urls.small,
+        ),
+    )
+
+
 def _lines(lines: list[RecipeLineRequest]) -> tuple[RecipeLineInputDTO, ...]:
     return tuple(RecipeLineInputDTO(**line.model_dump()) for line in lines)
 
@@ -70,6 +95,7 @@ def _input(body: CreateRecipeRequest) -> RecipeInputDTO:
         active_time_minutes=body.active_time_minutes,
         ingredients=_lines(body.ingredients),
         tag_ids=tuple(body.tag_ids),
+        image_id=body.image_id,
     )
 
 
@@ -87,6 +113,7 @@ def _changes(body: UpdateRecipeRequest) -> RecipeChangesDTO:
         if lines is None
         else FieldChangeDTO(old=_lines(lines.old), new=_lines(lines.new)),
         tag_ids=None if tags is None else FieldChangeDTO(old=tuple(tags.old), new=tuple(tags.new)),
+        image_id=_change(body.image_id),
     )
 
 
@@ -127,6 +154,7 @@ async def get_recipes(
     query: Annotated[RecipeListQuery, Query()],
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
+    urls: Annotated[ImageUrls, Depends(get_image_urls)],
 ) -> RecipePageResponse:
     page = await list_recipes(
         access=access,
@@ -136,11 +164,10 @@ async def get_recipes(
         after=_after(query),
         limit=query.limit,
         uow=uow,
+        urls=urls,
     )
     return RecipePageResponse(
-        items=[
-            RecipeSummaryResponse.model_validate(item, from_attributes=True) for item in page.items
-        ],
+        items=[_summary(item) for item in page.items],
         next_cursor=_next_cursor(page.next_cursor, query.sort),
     )
 
@@ -157,8 +184,8 @@ async def get_recipes(
             422: {
                 "description": "Invalid workspace id or request body, a field breaks a recipe rule,"
                 " there are too many tags (too-many-tags),"
-                " or an ingredient or a tag is not available in this workspace"
-                " (unknown-ingredient, unknown-tag);"
+                " or an ingredient, a tag or an image is not available in this workspace"
+                " (unknown-ingredient, unknown-tag, unknown-image);"
                 " errors[].loc names the field and the line"
             },
         }
@@ -170,8 +197,11 @@ async def post_recipe(
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
     uow: Annotated[UnitOfWork, Depends(get_idempotent_uow)],
     audit: Annotated[AuditEvents, Depends(get_audit_events)],
+    urls: Annotated[ImageUrls, Depends(get_image_urls)],
 ) -> RecipeResponse:
-    created = await create_recipe(access=access, recipe=_input(body), uow=uow, audit=audit)
+    created = await create_recipe(
+        access=access, recipe=_input(body), uow=uow, audit=audit, urls=urls
+    )
     response.headers["Location"] = (
         f"{API_V1_PREFIX}{WORKSPACES_PATH}/{access.workspace_id}/recipes/{created.id}"
     )
@@ -191,8 +221,9 @@ async def get_one_recipe(
     recipe_id: UUID,
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
     uow: Annotated[UnitOfWork, Depends(get_uow)],
+    urls: Annotated[ImageUrls, Depends(get_image_urls)],
 ) -> RecipeResponse:
-    return _recipe(await get_recipe(access=access, recipe_id=recipe_id, uow=uow))
+    return _recipe(await get_recipe(access=access, recipe_id=recipe_id, uow=uow, urls=urls))
 
 
 @router.patch(
@@ -210,8 +241,8 @@ async def get_one_recipe(
             422: {
                 "description": "Invalid ids or request body, a new value breaks a recipe rule,"
                 " there are too many tags (too-many-tags),"
-                " or an ingredient or a tag is not available in this workspace"
-                " (unknown-ingredient, unknown-tag)"
+                " or an ingredient, a tag or an image is not available in this workspace"
+                " (unknown-ingredient, unknown-tag, unknown-image)"
             },
         }
     ),
@@ -222,9 +253,10 @@ async def patch_recipe(
     access: Annotated[WorkspaceAccessDTO, Depends(require_workspace_member)],
     uow: Annotated[UnitOfWork, Depends(get_idempotent_uow)],
     audit: Annotated[AuditEvents, Depends(get_audit_events)],
+    urls: Annotated[ImageUrls, Depends(get_image_urls)],
 ) -> RecipeResponse:
     updated = await update_recipe(
-        access=access, recipe_id=recipe_id, changes=_changes(body), uow=uow, audit=audit
+        access=access, recipe_id=recipe_id, changes=_changes(body), uow=uow, audit=audit, urls=urls
     )
     return _recipe(updated)
 
