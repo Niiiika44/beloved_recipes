@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from libvips import require_libvips
+from metrics_probe import free_port, scrape
 from pydantic import SecretStr
 from seaweed import BUCKET, WORKER_ACCESS_KEY, WORKER_SECRET_KEY, open_worker_client
 from sqlalchemy import func, select, text
@@ -200,6 +201,20 @@ async def test_worker_cleans_up_on_its_own(
     assert await _keys(storage, f"images/{deleted}/") == {}
     reported = [line for line in output.splitlines() if "image_orphan_prefix" in line]
     assert len([line for line in reported if orphan in line]) == 1
+
+
+async def test_worker_serves_metrics_while_it_runs(factory: Factory, storage_url: str) -> None:
+    metrics_port = free_port()
+    process = await _spawn(
+        storage_url, METRICS__ENABLED="true", METRICS__IMAGES_PORT=str(metrics_port)
+    )
+
+    body = await scrape(metrics_port)
+    code, output = await _finish(process, signal.SIGTERM)
+
+    assert "python_info" in body
+    assert code == 0, output
+    assert "Traceback" not in output
 
 
 async def test_idle_worker_stops_at_once_on_sigterm(factory: Factory, storage_url: str) -> None:

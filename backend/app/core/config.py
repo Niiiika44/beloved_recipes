@@ -211,6 +211,14 @@ class StorageSection(_Section):
         return self.worker_access_key, self.worker_secret_key
 
 
+class MetricsSection(_Section):
+    enabled: bool = True
+    host: str = "127.0.0.1"
+    api_port: int = 9100
+    worker_port: int = 9101
+    images_port: int = 9102
+
+
 class SecuritySection(_Section):
     secret_key: SecretStr
 
@@ -240,6 +248,7 @@ class Settings(BaseSettings):
     mail: MailSection = Field(default_factory=MailSection)
     mail_worker: MailWorkerSection = Field(default_factory=MailWorkerSection)
     image_worker: ImageWorkerSection = Field(default_factory=ImageWorkerSection)
+    metrics: MetricsSection = Field(default_factory=MetricsSection)
 
     @model_validator(mode="after")
     def _validate_prod_requirements(self) -> Self:

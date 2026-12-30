@@ -6,6 +6,7 @@ import httpx
 import pytest
 import structlog
 from fastapi import FastAPI, Request
+from metrics_probe import sample
 
 from app.core.context import NO_REQUEST_ID, get_request_id
 from app.core.middleware import is_valid_request_id, request_context
@@ -21,7 +22,7 @@ def app() -> FastAPI:
     @application.get(RECIPE_ROUTE)
     async def get_recipe(recipe_id: str) -> dict[str, str]:
         structlog.get_logger("test").info("внутри эндпоинта", seen_id=get_request_id())
-        return {"id": recipe_id}
+        return {"id": recipe_id, "in_flight": str(sample("http_requests_in_flight"))}
 
     @application.post("/api/v1/recipes")
     async def create_recipe() -> dict[str, bool]:
@@ -188,6 +189,59 @@ async def test_failing_endpoint_is_logged_and_reraised(
     assert entry["status"] == 500
     assert entry["route"] == "/boom"
     assert entry["duration_ms"] > 0
+
+
+def _counted(method: str, route: str, status: int) -> float:
+    return sample("http_requests_total", method=method, route=route, status=str(status))
+
+
+async def test_metrics_use_route_template(client: httpx.AsyncClient) -> None:
+    before = _counted("GET", RECIPE_ROUTE, 200)
+
+    await client.get("/api/v1/recipes/0193f2ab-7c11")
+    await client.get("/api/v1/recipes/0193f2ab-7c12")
+
+    assert _counted("GET", RECIPE_ROUTE, 200) - before == 2
+    assert _counted("GET", "/api/v1/recipes/0193f2ab-7c11", 200) == 0
+
+
+async def test_metrics_hide_unmatched_path_and_unknown_method(client: httpx.AsyncClient) -> None:
+    before = _counted("OTHER", "<unmatched>", 404)
+
+    await client.request("FOO", "/wp-admin/setup-config.php")
+
+    assert _counted("OTHER", "<unmatched>", 404) - before == 1
+
+
+async def test_metrics_and_log_agree_on_duration(
+    client: httpx.AsyncClient, captured: list[MutableMapping[str, Any]]
+) -> None:
+    labels = {"method": "POST", "route": "/api/v1/recipes"}
+    before = sample("http_request_duration_seconds_sum", **labels)
+
+    await client.post("/api/v1/recipes")
+
+    seconds = sample("http_request_duration_seconds_sum", **labels) - before
+    assert seconds == pytest.approx(_access(captured)["duration_ms"] / 1000)
+
+
+async def test_request_is_in_flight_only_while_it_runs(client: httpx.AsyncClient) -> None:
+    before = sample("http_requests_in_flight")
+
+    response = await client.get("/api/v1/recipes/abc")
+
+    assert float(response.json()["in_flight"]) - before == 1
+    assert sample("http_requests_in_flight") == before
+
+
+async def test_failed_request_is_counted_and_leaves_flight(client: httpx.AsyncClient) -> None:
+    failed, in_flight = _counted("GET", "/boom", 500), sample("http_requests_in_flight")
+
+    with pytest.raises(RuntimeError, match="взрыв"):
+        await client.get("/boom")
+
+    assert _counted("GET", "/boom", 500) - failed == 1
+    assert sample("http_requests_in_flight") == in_flight
 
 
 def test_request_id_outside_request_is_placeholder() -> None:

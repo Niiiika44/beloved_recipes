@@ -127,6 +127,7 @@ services:
       SECURITY__SECRET_KEY: unused
       GOOGLE__CLIENT_ID: unused
       GOOGLE__CLIENT_SECRET: unused
+      METRICS__HOST: 0.0.0.0
     networks: [images]
     read_only: true
     tmpfs: ["/tmp:size=128m"]

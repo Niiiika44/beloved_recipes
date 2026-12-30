@@ -11,6 +11,7 @@ from app.core.config import Settings, get_settings
 from app.core.db import dispose_engine, get_session_factory
 from app.core.idempotency import IDEMPOTENCY_PURGE_BATCH
 from app.core.logging import configure_logging
+from app.core.metrics import start_metrics_server
 from app.core.redis import close_redis, get_redis
 from app.modules.identity.infrastructure.redis_one_time_token_store import RedisOneTimeTokenStore
 from app.modules.identity.infrastructure.smtp_mailer import SMTP_TIMEOUT_SECONDS, SmtpMailer
@@ -82,6 +83,7 @@ async def run() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
 
+    stop_metrics = start_metrics_server(settings.metrics, settings.metrics.worker_port)
     logger.info("worker.started")
     last_cleanup: float | None = None
     try:
@@ -98,6 +100,7 @@ async def run() -> None:
             if taken == 0:
                 await _wait(stop, settings.mail_worker.poll_interval_seconds)
     finally:
+        stop_metrics()
         await dispose_engine()
         await close_redis()
         logger.info("worker.stopped")

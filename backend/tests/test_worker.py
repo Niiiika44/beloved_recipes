@@ -9,6 +9,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from metrics_probe import free_port, scrape
 from smtp_stub import StubSmtp
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -149,6 +150,35 @@ async def test_idle_worker_stops_at_once_on_sigterm(
     assert code == 0
     assert time.monotonic() - started < 3
     assert "worker.stopped" in output
+
+
+async def test_worker_serves_metrics_while_it_runs(
+    factory: async_sessionmaker[AsyncSession], smtp: tuple[StubSmtp, int]
+) -> None:
+    _, port = smtp
+    metrics_port = free_port()
+    process = await _spawn(port, METRICS__ENABLED="true", METRICS__WORKER_PORT=str(metrics_port))
+
+    body = await scrape(metrics_port)
+    code, output = await _finish(process, signal.SIGTERM)
+
+    assert "python_info" in body
+    assert code == 0, output
+    assert "Traceback" not in output
+
+
+async def test_worker_refuses_to_start_on_a_busy_metrics_port(
+    factory: async_sessionmaker[AsyncSession], smtp: tuple[StubSmtp, int]
+) -> None:
+    _, port = smtp
+
+    code, output = await _finish(
+        await _spawn(port, METRICS__ENABLED="true", METRICS__WORKER_PORT=str(port))
+    )
+
+    assert code == 1
+    assert f"Metrics cannot be served on 127.0.0.1:{port}" in output
+    assert "worker.started" not in output
 
 
 async def test_worker_refuses_to_start_with_a_short_lease(

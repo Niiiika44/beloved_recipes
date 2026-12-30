@@ -11,6 +11,7 @@ from app.core.config import ImageWorkerSection, Settings, StorageSection, get_se
 from app.core.db import dispose_engine, get_session_factory
 from app.core.hardening import forbid_process_inspection
 from app.core.logging import configure_logging
+from app.core.metrics import start_metrics_server
 from app.core.storage import open_storage_client
 from app.modules.catalog.infrastructure.identity_workspace_deletions import (
     IdentityWorkspaceDeletions,
@@ -142,6 +143,7 @@ async def run() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
 
+    stop_metrics = start_metrics_server(settings.metrics, settings.metrics.images_port)
     try:
         async with open_storage_client(
             settings.storage, settings.storage.endpoint_url, access_key, secret_key
@@ -158,6 +160,7 @@ async def run() -> None:
                 )
                 work.create_task(_clean_storage_until(stop, storage))
     finally:
+        stop_metrics()
         await dispose_engine()
         logger.info("images.stopped")
 

@@ -20,6 +20,7 @@ SECTIONS = (
     "MAIL_WORKER",
     "IMAGE_WORKER",
     "STORAGE",
+    "METRICS",
 )
 
 REQUIRED_ENV = {
@@ -650,6 +651,14 @@ def test_env_example_yields_working_local_settings() -> None:
     assert settings.mail.tls == "none"
     assert settings.mail.username is None
     assert settings.mail.password is None
+
+
+def test_each_process_has_its_own_local_metrics_port(monkeypatch: pytest.MonkeyPatch) -> None:
+    metrics = _build(monkeypatch).metrics
+
+    assert metrics.enabled is True
+    assert metrics.host == "127.0.0.1"
+    assert len({metrics.api_port, metrics.worker_port, metrics.images_port}) == 3
 
 
 def test_redis_pool_waits_one_second_by_default(monkeypatch: pytest.MonkeyPatch) -> None:

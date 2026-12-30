@@ -27,6 +27,7 @@ os.environ.setdefault("GOOGLE__CLIENT_ID", "test-client-id.apps.googleuserconten
 os.environ.setdefault("GOOGLE__CLIENT_SECRET", "test-google-client-secret")
 os.environ.setdefault("STORAGE__API_ACCESS_KEY", "test-storage-access-key")
 os.environ.setdefault("STORAGE__API_SECRET_KEY", "test-storage-secret-key")
+os.environ["METRICS__ENABLED"] = "false"
 
 
 def _override_env(overrides: Mapping[str, str]) -> Iterator[None]:
