@@ -2,6 +2,7 @@ from datetime import timedelta
 from typing import Protocol
 from uuid import UUID
 
+from app.core.queues import QueueStateDTO
 from app.modules.identity.domain.enums import EmailPurpose
 from app.modules.identity.service.dto import EmailJobDTO
 
@@ -18,3 +19,5 @@ class EmailJobRepository(Protocol):
     async def fail(self, job_id: UUID, error: str) -> None: ...
 
     async def purge_failed(self, older_than: timedelta) -> None: ...
+
+    async def queue_state(self) -> QueueStateDTO: ...

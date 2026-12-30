@@ -27,6 +27,7 @@ from app.core.exceptions import (
     QuotaExceededError,
     RateLimitedError,
 )
+from app.core.metrics import LIMIT_REJECTIONS
 
 logger = structlog.get_logger(__name__)
 
@@ -169,6 +170,8 @@ async def handle_app_error(request: Request, exc: Exception) -> Response:
             message=exc.message,
             exc_info=exc,
         )
+    if isinstance(exc, QuotaExceededError):
+        LIMIT_REJECTIONS.labels("quota", exc.quota).inc()
     headers = headers_for(exc)
     errors = errors_for(exc)
     return problem_response(

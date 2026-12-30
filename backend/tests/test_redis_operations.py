@@ -33,7 +33,7 @@ def _session(client: Redis) -> Awaitable[object]:
 
 
 def _rate_limit(client: Redis) -> Awaitable[object]:
-    rule = RateLimit(limit=3, window=timedelta(minutes=1))
+    rule = RateLimit(name="probe", limit=3, window=timedelta(minutes=1))
     return RedisRateLimiter(client, TIMEOUT).hit("probe", rule)
 
 

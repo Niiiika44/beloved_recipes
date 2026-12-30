@@ -16,7 +16,7 @@ from app.core.rate_limit import RateLimiterUnavailableError, RedisRateLimiter
 from app.core.redis import close_redis, get_redis
 from app.modules.identity.service.ports.rate_limiter import RateLimiter
 
-THREE_PER_MINUTE = RateLimit(limit=3, window=timedelta(minutes=1))
+THREE_PER_MINUTE = RateLimit(name="three", limit=3, window=timedelta(minutes=1))
 KEY = "nickname_change:cook"
 
 
@@ -173,7 +173,7 @@ async def test_keys_are_counted_separately(limiter: RedisRateLimiter) -> None:
 
 
 async def test_rules_limit_independently(limiter: RedisRateLimiter) -> None:
-    one_per_minute = RateLimit(limit=1, window=timedelta(minutes=1))
+    one_per_minute = RateLimit(name="one", limit=1, window=timedelta(minutes=1))
 
     assert await limiter.hit(KEY, one_per_minute) is None
     assert await limiter.hit(KEY, one_per_minute) is not None

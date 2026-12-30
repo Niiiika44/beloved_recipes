@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import structlog
-from fakes import FakeMailer, FakeTokens, FakeUnitOfWork, make_user
+from fakes import FakeDeliveryTelemetry, FakeMailer, FakeTokens, FakeUnitOfWork, make_user
 
 from app.core.exceptions import DependencyUnavailableError
 from app.modules.identity.domain.enums import EmailPurpose, TokenPurpose
@@ -26,10 +26,12 @@ class World:
         self.uow = FakeUnitOfWork(users)
         self.tokens = FakeTokens(self.uow)
         self.mailer = FakeMailer(self.uow, failures)
+        self.telemetry = FakeDeliveryTelemetry()
         self.service = MailDeliveryService(
             uow=self.uow,
             tokens=self.tokens,
             mailer=self.mailer,
+            telemetry=self.telemetry,
             public_base_url=BASE_URL,
             batch=7,
             lease=LEASE,
@@ -71,6 +73,7 @@ async def test_confirmation_is_sent_with_a_fresh_token_link() -> None:
         )
     ]
     assert world.uow.outcomes == [("complete", job.id, None, None)]
+    assert world.telemetry.attempts == [(EmailPurpose.EMAIL_CONFIRM, "sent")]
 
 
 async def test_already_registered_links_to_password_reset_without_token() -> None:
@@ -120,6 +123,7 @@ async def test_missing_user_is_completed_without_letter() -> None:
     assert world.mailer.sent == []
     assert world.tokens.issued == []
     assert world.uow.outcomes == [("complete", job.id, None, None)]
+    assert world.telemetry.attempts == [(EmailPurpose.EMAIL_CONFIRM, "skipped")]
 
 
 async def test_confirmation_for_verified_user_is_skipped() -> None:
@@ -132,6 +136,7 @@ async def test_confirmation_for_verified_user_is_skipped() -> None:
     assert world.mailer.sent == []
     assert world.tokens.issued == []
     assert world.uow.outcomes == [("complete", job.id, None, None)]
+    assert world.telemetry.attempts == [(EmailPurpose.EMAIL_CONFIRM, "skipped")]
 
 
 async def test_permanent_failure_fails_the_job_at_once() -> None:
@@ -142,6 +147,7 @@ async def test_permanent_failure_fails_the_job_at_once() -> None:
     await world.service.deliver_batch()
 
     assert world.uow.outcomes == [("fail", job.id, None, "permanent: recipient refused")]
+    assert world.telemetry.attempts == [(EmailPurpose.EMAIL_CONFIRM, "failed")]
 
 
 @pytest.mark.parametrize(
@@ -156,6 +162,7 @@ async def test_temporary_failure_is_retried_later(attempts: int, delay: timedelt
     await world.service.deliver_batch()
 
     assert world.uow.outcomes == [("retry", job.id, delay, "temporary: SMTPConnectError")]
+    assert world.telemetry.attempts == [(EmailPurpose.EMAIL_CONFIRM, "retry")]
 
 
 async def test_eighth_temporary_failure_gives_up() -> None:
@@ -166,6 +173,7 @@ async def test_eighth_temporary_failure_gives_up() -> None:
     await world.service.deliver_batch()
 
     assert world.uow.outcomes == [("fail", job.id, None, "temporary: SMTPConnectError")]
+    assert world.telemetry.attempts == [(EmailPurpose.EMAIL_CONFIRM, "failed")]
 
 
 async def test_job_over_the_attempt_limit_fails_before_sending() -> None:
@@ -177,6 +185,7 @@ async def test_job_over_the_attempt_limit_fails_before_sending() -> None:
 
     assert world.mailer.sent == []
     assert world.uow.outcomes == [("fail", job.id, None, "attempts_exhausted")]
+    assert world.telemetry.attempts == [(EmailPurpose.EMAIL_CONFIRM, "failed")]
 
 
 async def test_purpose_without_a_letter_fails(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from libvips import require_libvips
-from metrics_probe import free_port, scrape
+from metrics_probe import free_port, scrape_until
 from pydantic import SecretStr
 from seaweed import BUCKET, WORKER_ACCESS_KEY, WORKER_SECRET_KEY, open_worker_client
 from sqlalchemy import func, select, text
@@ -209,10 +209,11 @@ async def test_worker_serves_metrics_while_it_runs(factory: Factory, storage_url
         storage_url, METRICS__ENABLED="true", METRICS__IMAGES_PORT=str(metrics_port)
     )
 
-    body = await scrape(metrics_port)
+    body = await scrape_until(metrics_port, 'queue_pending{queue="images"}')
     code, output = await _finish(process, signal.SIGTERM)
 
     assert "db_pool_connections_max 15.0" in body
+    assert 'worker_heartbeat_timestamp_seconds{worker="images"}' in body
     assert code == 0, output
     assert "Traceback" not in output
 

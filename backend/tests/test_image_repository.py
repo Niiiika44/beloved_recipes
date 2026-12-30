@@ -8,6 +8,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import dispose_engine, get_engine, get_session_factory
+from app.core.queues import QueueStateDTO
 from app.modules.catalog.domain.enums import ImageStatus
 from app.modules.catalog.infrastructure.models import Image
 from app.modules.catalog.infrastructure.repositories.images import SqlImageRepository
@@ -342,3 +343,24 @@ async def test_released_image_starts_its_rest_anew(session: AsyncSession) -> Non
 
     rows = await session.execute(select(Image.id, Image.updated_at == func.now()))
     assert {row[0]: row[1] for row in rows} == {released: True, other: False}
+
+
+async def test_image_queue_counts_pending_and_ages_only_due_ones(session: AsyncSession) -> None:
+    workspace_id = await _workspace(session)
+    repository = SqlImageRepository(session)
+    long_ago = func.now() - timedelta(hours=1)
+    await _image(session, workspace_id, status=ImageStatus.READY, available_at=long_ago)
+    await _image(session, workspace_id, available_at=long_ago)
+    empty = await repository.queue_state()
+    pending = ImageStatus.PENDING
+    later = func.now() + timedelta(hours=1)
+    await _image(session, workspace_id, status=pending, available_at=later)
+    postponed = await repository.queue_state()
+    due = func.now() - timedelta(seconds=90)
+    await _image(session, workspace_id, status=pending, available_at=due)
+
+    state = await repository.queue_state()
+
+    assert empty == QueueStateDTO(pending=0, oldest_seconds=0.0)
+    assert postponed == QueueStateDTO(pending=1, oldest_seconds=0.0)
+    assert state == QueueStateDTO(pending=2, oldest_seconds=90.0)

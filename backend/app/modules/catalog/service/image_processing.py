@@ -1,4 +1,5 @@
 import tempfile
+import time
 from datetime import timedelta
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from app.modules.catalog.service.dto import ImageJobDTO, ProcessedImageDTO
 from app.modules.catalog.service.exceptions import ImageRejectedError
 from app.modules.catalog.service.ports.audit_events import AuditEvents
 from app.modules.catalog.service.ports.image_processor import ImageProcessor
+from app.modules.catalog.service.ports.image_telemetry import ImageTelemetry
 from app.modules.catalog.service.ports.object_storage import ObjectStorage
 from app.modules.catalog.service.ports.unit_of_work import UnitOfWork
 
@@ -30,6 +32,7 @@ class ImageProcessingService:
         storage: ObjectStorage,
         processor: ImageProcessor,
         audit: AuditEvents,
+        telemetry: ImageTelemetry,
         batch: int,
         lease: timedelta,
     ) -> None:
@@ -37,6 +40,7 @@ class ImageProcessingService:
         self._storage = storage
         self._processor = processor
         self._audit = audit
+        self._telemetry = telemetry
         self._batch = batch
         self._lease = lease
 
@@ -45,7 +49,9 @@ class ImageProcessingService:
             jobs = await self._uow.images.claim(batch=self._batch, lease=self._lease)
             await self._uow.commit()
         for job in jobs:
+            started = time.perf_counter()
             await self._process(job)
+            self._telemetry.attempt_took(time.perf_counter() - started)
         return len(jobs)
 
     async def _process(self, job: ImageJobDTO) -> None:
@@ -92,8 +98,10 @@ class ImageProcessingService:
             )
             await self._uow.commit()
         if not marked:
+            self._telemetry.attempt_finished("skipped", "no_longer_pending")
             logger.warning("image.no_longer_pending", **_fields(job))
             return
+        self._telemetry.attempt_finished("ready")
         self._audit.image_processed(
             job.workspace_id, job.id, processed.width, processed.height, size
         )
@@ -110,6 +118,7 @@ class ImageProcessingService:
         async with self._uow:
             await self._uow.images.retry(job.id, delay, error)
             await self._uow.commit()
+        self._telemetry.attempt_finished("retry", error)
         logger.warning(
             "image.retry", error=error, delay_seconds=delay.total_seconds(), **_fields(job)
         )
@@ -118,6 +127,7 @@ class ImageProcessingService:
         async with self._uow:
             await self._uow.images.fail(job.id, error)
             await self._uow.commit()
+        self._telemetry.attempt_finished("failed", error)
         self._audit.image_rejected(job.workspace_id, job.id, error)
 
 

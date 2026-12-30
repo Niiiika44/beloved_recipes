@@ -3,6 +3,7 @@ from datetime import timedelta
 from typing import Protocol
 from uuid import UUID
 
+from app.core.queues import QueueStateDTO
 from app.modules.catalog.service.dto import DoomedImageDTO, ImageDTO, ImageJobDTO
 
 
@@ -38,3 +39,5 @@ class ImageRepository(Protocol):
     async def list_deleting(self, after: UUID | None, limit: int) -> list[DoomedImageDTO]: ...
 
     async def delete(self, image_ids: Collection[UUID]) -> None: ...
+
+    async def queue_state(self) -> QueueStateDTO: ...

@@ -8,6 +8,7 @@ from catalog_fakes import (
     FakeCatalogAudit,
     FakeCatalogUnitOfWork,
     FakeImages,
+    FakeImageTelemetry,
     FakeIngredients,
     FakeObjectStorage,
 )
@@ -50,8 +51,9 @@ class Darkroom:
         self.storage = FakeObjectStorage(self.uow)
         self.processor = FakeProcessor(self.uow)
         self.audit = FakeCatalogAudit()
+        self.telemetry = FakeImageTelemetry()
         self.service = ImageProcessingService(
-            self.uow, self.storage, self.processor, self.audit, batch=2, lease=LEASE
+            self.uow, self.storage, self.processor, self.audit, self.telemetry, batch=2, lease=LEASE
         )
 
     def queue(self, attempts: int = 1, content: bytes | None = b"photo") -> uuid.UUID:
@@ -67,6 +69,7 @@ class Darkroom:
     def rejected(self, image_id: uuid.UUID, reason: str) -> bool:
         return (
             self.images.failed == [(image_id, reason)]
+            and self.telemetry.attempts == [("failed", reason)]
             and self.images.retried == []
             and self.audit.events == [("image_rejected", self.workspace_id, image_id, reason)]
         )
@@ -74,6 +77,7 @@ class Darkroom:
     def postponed(self, image_id: uuid.UUID, error: str, attempts: int = 1) -> bool:
         return (
             self.images.retried == [(image_id, retry_delay(attempts), error)]
+            and self.telemetry.attempts == [("retry", error)]
             and self.images.failed == []
             and self.audit.events == []
         )
@@ -99,6 +103,8 @@ async def test_photo_becomes_two_files_and_its_source_goes(darkroom: Darkroom) -
         ("image_processed", darkroom.workspace_id, image_id, 1280, 960, 14)
     ]
     assert darkroom.images.claims == [(2, LEASE)]
+    assert darkroom.telemetry.attempts == [("ready", None)]
+    assert len(darkroom.telemetry.durations) == 1
 
 
 async def test_downloaded_source_does_not_stay_on_disk(darkroom: Darkroom) -> None:
@@ -214,6 +220,7 @@ async def test_image_finished_by_someone_else_is_not_reported(darkroom: Darkroom
 
     assert darkroom.audit.events == []
     assert darkroom.storage.deleted == []
+    assert darkroom.telemetry.attempts == [("skipped", "no_longer_pending")]
 
 
 def test_delays_grow_to_an_hour() -> None:

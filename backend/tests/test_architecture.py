@@ -29,6 +29,10 @@ SERVICE_FORBIDDEN = (
     "app.core.db",
     "app.core.redis",
     "app.core.storage",
+    "app.core.metrics",
+    "app.core.tracing",
+    "prometheus_client",
+    "opentelemetry",
 )
 INFRASTRUCTURE_FORBIDDEN = ("fastapi", "starlette")
 DOMAIN_ALLOWED_CORE = ("app.core.exceptions", "app.core.limits", "app.core.text")

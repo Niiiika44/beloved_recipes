@@ -26,3 +26,12 @@ async def scrape(port: int, seconds: float = 15) -> str:
                 continue
             response.raise_for_status()
             return response.text
+
+
+async def scrape_until(port: int, expected: str, seconds: float = 15) -> str:
+    async with asyncio.timeout(seconds):
+        while True:
+            body = await scrape(port)
+            if expected in body:
+                return body
+            await asyncio.sleep(0.1)

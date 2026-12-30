@@ -1,5 +1,6 @@
 import uuid
 from collections.abc import AsyncIterator, MutableMapping
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -35,7 +36,7 @@ class TwoPerWindow:
 
     async def hit(self, key: str, rule: RateLimit) -> int | None:
         self.keys.append(key)
-        return await self._inner.hit(key, RateLimit(min(rule.limit, 2), rule.window))
+        return await self._inner.hit(key, replace(rule, limit=min(rule.limit, 2)))
 
 
 @pytest.fixture

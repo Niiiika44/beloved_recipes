@@ -5,6 +5,7 @@ from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.queues import QueueStateDTO
 from app.modules.identity.domain.enums import EmailJobStatus, EmailPurpose
 from app.modules.identity.infrastructure.models import EmailJob
 from app.modules.identity.service.dto import EmailJobDTO
@@ -92,3 +93,18 @@ class SqlEmailJobRepository:
             EmailJob.updated_at < func.now() - older_than,
         )
         await self._session.execute(query)
+
+    async def queue_state(self) -> QueueStateDTO:
+        oldest = func.min(EmailJob.available_at).filter(EmailJob.available_at <= func.now())
+        query = (
+            select(
+                func.count().label("pending"),
+                func.coalesce(func.extract("epoch", func.now() - oldest), 0).label(
+                    "oldest_seconds"
+                ),
+            )
+            .select_from(EmailJob)
+            .where(text("status = 'pending'"))
+        )
+        row = (await self._session.execute(query)).one()
+        return QueueStateDTO(pending=row.pending, oldest_seconds=float(row.oldest_seconds))

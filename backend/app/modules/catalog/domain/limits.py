@@ -2,4 +2,4 @@ from datetime import timedelta
 
 from app.core.limits import RateLimit
 
-IMAGE_UPLOAD_LIMIT = RateLimit(100, timedelta(days=1))
+IMAGE_UPLOAD_LIMIT = RateLimit("image_upload", 100, timedelta(days=1))

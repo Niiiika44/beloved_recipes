@@ -29,6 +29,28 @@ REDIS_OPERATION = Histogram(
 )
 REDIS_FAILURES = Counter("redis_failures_total", "Failed Redis operations", ["store", "reason"])
 
+SECURITY_EVENTS = Counter("security_events_total", "Security events", ["event", "reason"])
+AUDIT_EVENTS = Counter("audit_events_total", "Audit events", ["event"])
+LIMIT_REJECTIONS = Counter(
+    "limit_rejections_total", "Requests refused by a limit or a quota", ["kind", "name"]
+)
+IDEMPOTENCY_OUTCOMES = Counter(
+    "idempotency_outcomes_total", "Requests that carried an Idempotency-Key", ["outcome"]
+)
+
+MAIL_JOBS = Counter("mail_jobs_total", "Finished attempts to send a letter", ["purpose", "outcome"])
+IMAGE_JOBS = Counter("image_jobs_total", "Finished attempts to process", ["outcome", "reason"])
+IMAGE_PROCESSING = Histogram(
+    "image_processing_seconds",
+    "Time from download to the stored result of one image",
+    buckets=(0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 60.0, 120.0),
+)
+QUEUE_PENDING = Gauge("queue_pending", "Jobs that are not finished yet", ["queue"])
+QUEUE_OLDEST = Gauge("queue_oldest_seconds", "Age of the oldest job that is due", ["queue"])
+WORKER_HEARTBEAT = Gauge(
+    "worker_heartbeat_timestamp_seconds", "When the worker last began a cycle", ["worker"]
+)
+
 
 class DatabasePoolCollector(Collector):
     def __init__(self, engine: AsyncEngine, max_connections: int):

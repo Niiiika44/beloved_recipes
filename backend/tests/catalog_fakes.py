@@ -10,6 +10,7 @@ from uuid import UUID
 
 from app.core.exceptions import DependencyUnavailableError
 from app.core.limits import RateLimit
+from app.core.queues import QueueStateDTO
 from app.core.text import search_key
 from app.modules.catalog.domain.enums import ImageStatus, RecipeSort, Unit
 from app.modules.catalog.service.dto import (
@@ -32,6 +33,7 @@ from app.modules.catalog.service.dto import (
 )
 from app.modules.catalog.service.ports.category_repository import CategoryRepository
 from app.modules.catalog.service.ports.image_repository import ImageRepository
+from app.modules.catalog.service.ports.image_telemetry import ImageOutcome
 from app.modules.catalog.service.ports.ingredient_repository import IngredientRepository
 from app.modules.catalog.service.ports.recipe_repository import RecipeRepository
 from app.modules.catalog.service.ports.tag_repository import TagRepository
@@ -374,6 +376,9 @@ class FakeImages:
     async def retry(self, image_id: UUID, delay: timedelta, error: str) -> None:
         self.retried.append((image_id, delay, error))
 
+    async def queue_state(self) -> QueueStateDTO:
+        raise NotImplementedError
+
     async def fail(self, image_id: UUID, error: str) -> None:
         self.failed.append((image_id, error))
 
@@ -569,3 +574,15 @@ class FakeCatalogAudit:
 
     def tag_deleted(self, workspace_id: UUID, user_id: UUID, tag_id: UUID) -> None:
         self.events.append(("tag_deleted", workspace_id, user_id, tag_id))
+
+
+class FakeImageTelemetry:
+    def __init__(self) -> None:
+        self.attempts: list[tuple[str, str | None]] = []
+        self.durations: list[float] = []
+
+    def attempt_finished(self, outcome: ImageOutcome, reason: str | None = None) -> None:
+        self.attempts.append((outcome, reason))
+
+    def attempt_took(self, seconds: float) -> None:
+        self.durations.append(seconds)

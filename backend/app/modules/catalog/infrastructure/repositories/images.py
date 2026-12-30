@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import delete, exists, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.queues import QueueStateDTO
 from app.modules.catalog.domain.enums import ImageStatus
 from app.modules.catalog.infrastructure.models import Image, Recipe
 from app.modules.catalog.service.dto import DoomedImageDTO, ImageDTO, ImageJobDTO
@@ -205,3 +206,18 @@ class SqlImageRepository:
 
     async def delete(self, image_ids: Collection[UUID]) -> None:
         await self._session.execute(delete(Image).where(Image.id.in_(image_ids)))
+
+    async def queue_state(self) -> QueueStateDTO:
+        oldest = func.min(Image.available_at).filter(Image.available_at <= func.now())
+        query = (
+            select(
+                func.count().label("pending"),
+                func.coalesce(func.extract("epoch", func.now() - oldest), 0).label(
+                    "oldest_seconds"
+                ),
+            )
+            .select_from(Image)
+            .where(text("status = 'pending'"))
+        )
+        row = (await self._session.execute(query)).one()
+        return QueueStateDTO(pending=row.pending, oldest_seconds=float(row.oldest_seconds))

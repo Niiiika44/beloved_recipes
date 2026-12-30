@@ -4,6 +4,7 @@ from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.exceptions import problem_response_for_path
+from app.core.metrics import LIMIT_REJECTIONS
 
 MAX_BODY_BYTES = 1_048_576
 
@@ -16,6 +17,8 @@ def _declared_length(scope: Scope) -> str | None:
 
 
 async def _refuse(scope: Scope, receive: Receive, send: Send, status: int) -> None:
+    if status == http.HTTPStatus.CONTENT_TOO_LARGE:
+        LIMIT_REJECTIONS.labels("size", "body").inc()
     response = problem_response_for_path(
         scope["path"], status=status, title=http.HTTPStatus(status).phrase
     )

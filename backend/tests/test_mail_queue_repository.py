@@ -9,6 +9,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.db import dispose_engine, get_engine, get_session_factory
+from app.core.queues import QueueStateDTO
 from app.modules.identity.domain.enums import EmailJobStatus, EmailPurpose
 from app.modules.identity.infrastructure.models import EmailJob, ReleasedNickname, User
 from app.modules.identity.infrastructure.repositories.email_jobs import SqlEmailJobRepository
@@ -351,3 +352,29 @@ async def test_purge_released_removes_only_expired_quarantine(
     async with factory() as session:
         left = await session.scalar(select(func.count()).select_from(ReleasedNickname))
     assert (left == 1) is kept
+
+
+async def _queue_state(factory: async_sessionmaker[AsyncSession]) -> QueueStateDTO:
+    async with factory() as session:
+        return await SqlEmailJobRepository(session).queue_state()
+
+
+async def test_empty_mail_queue_has_no_age(factory: async_sessionmaker[AsyncSession]) -> None:
+    await _job(factory, status=EmailJobStatus.FAILED, available_at=func.now() - timedelta(hours=1))
+
+    assert await _queue_state(factory) == QueueStateDTO(pending=0, oldest_seconds=0.0)
+
+
+async def test_mail_queue_age_ignores_postponed_letters(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _job(factory, available_at=func.now() + timedelta(hours=1))
+    postponed = await _queue_state(factory)
+    await _job(factory, available_at=func.now() - timedelta(seconds=90))
+    await _job(factory, available_at=func.now() - timedelta(seconds=30))
+
+    state = await _queue_state(factory)
+
+    assert postponed == QueueStateDTO(pending=1, oldest_seconds=0.0)
+    assert state.pending == 3
+    assert 90 <= state.oldest_seconds < 120

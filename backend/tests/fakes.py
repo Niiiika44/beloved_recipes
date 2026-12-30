@@ -6,6 +6,7 @@ from types import TracebackType
 from typing import Self
 
 from app.core.limits import RateLimit
+from app.core.queues import QueueStateDTO
 from app.modules.identity.domain.enums import (
     EmailPurpose,
     IdentityProvider,
@@ -35,6 +36,7 @@ from app.modules.identity.service.dto import (
 from app.modules.identity.service.ports.deleted_workspace_repository import (
     DeletedWorkspaceRepository,
 )
+from app.modules.identity.service.ports.delivery_telemetry import DeliveryOutcome
 from app.modules.identity.service.ports.email_job_repository import EmailJobRepository
 from app.modules.identity.service.ports.invite_repository import InviteRepository
 from app.modules.identity.service.ports.membership_repository import MembershipRepository
@@ -224,6 +226,9 @@ class FakeEmailJobs:
     async def purge_failed(self, older_than: timedelta) -> None:
         self._uow.record("purge_failed")
         self._uow.purged.append(("email_jobs", older_than))
+
+    async def queue_state(self) -> QueueStateDTO:
+        raise NotImplementedError
 
 
 class FakeDeletedWorkspaces:
@@ -925,3 +930,11 @@ class FakeLoginStates:
         if self.failure is not None:
             raise self.failure
         return self.saved.pop(state, None)
+
+
+class FakeDeliveryTelemetry:
+    def __init__(self) -> None:
+        self.attempts: list[tuple[EmailPurpose, str]] = []
+
+    def attempt_finished(self, purpose: EmailPurpose, outcome: DeliveryOutcome) -> None:
+        self.attempts.append((purpose, outcome))

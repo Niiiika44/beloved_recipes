@@ -17,6 +17,7 @@ from app.modules.identity.service.exceptions import (
     MailDeliveryPermanentError,
     MailDeliveryTemporaryError,
 )
+from app.modules.identity.service.ports.delivery_telemetry import DeliveryTelemetry
 from app.modules.identity.service.ports.mailer import Mailer
 from app.modules.identity.service.ports.one_time_token_store import OneTimeTokenStore
 from app.modules.identity.service.ports.unit_of_work import UnitOfWork
@@ -56,6 +57,7 @@ class MailDeliveryService:
         uow: UnitOfWork,
         tokens: OneTimeTokenStore,
         mailer: Mailer,
+        telemetry: DeliveryTelemetry,
         public_base_url: str,
         batch: int,
         lease: timedelta,
@@ -63,6 +65,7 @@ class MailDeliveryService:
         self._uow = uow
         self._tokens = tokens
         self._mailer = mailer
+        self._telemetry = telemetry
         self._public_base_url = public_base_url
         self._batch = batch
         self._lease = lease
@@ -130,8 +133,10 @@ class MailDeliveryService:
             await self._uow.email_jobs.complete(job_id=job.id)
             await self._uow.commit()
         if skipped is None:
+            self._telemetry.attempt_finished(job.purpose, "sent")
             logger.info("mail.sent", **_fields(job))
         else:
+            self._telemetry.attempt_finished(job.purpose, "skipped")
             logger.info("mail.skipped", reason=skipped, **_fields(job))
 
     async def _retry_or_fail(self, job: EmailJobDTO, error: str) -> None:
@@ -142,6 +147,7 @@ class MailDeliveryService:
         async with self._uow:
             await self._uow.email_jobs.retry(job_id=job.id, delay=delay, error=error)
             await self._uow.commit()
+        self._telemetry.attempt_finished(job.purpose, "retry")
         logger.warning(
             "mail.retry", error=error, delay_seconds=delay.total_seconds(), **_fields(job)
         )
@@ -150,6 +156,7 @@ class MailDeliveryService:
         async with self._uow:
             await self._uow.email_jobs.fail(job_id=job.id, error=error)
             await self._uow.commit()
+        self._telemetry.attempt_finished(job.purpose, "failed")
         logger.error("mail.failed", error=error, **_fields(job))
 
 

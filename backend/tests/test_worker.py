@@ -9,7 +9,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from metrics_probe import free_port, scrape
+from metrics_probe import free_port, scrape_until
 from smtp_stub import StubSmtp
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -159,10 +159,11 @@ async def test_worker_serves_metrics_while_it_runs(
     metrics_port = free_port()
     process = await _spawn(port, METRICS__ENABLED="true", METRICS__WORKER_PORT=str(metrics_port))
 
-    body = await scrape(metrics_port)
+    body = await scrape_until(metrics_port, 'queue_pending{queue="mail"}')
     code, output = await _finish(process, signal.SIGTERM)
 
     assert "db_pool_connections_max 15.0" in body
+    assert 'worker_heartbeat_timestamp_seconds{worker="mail"}' in body
     assert code == 0, output
     assert "Traceback" not in output
 

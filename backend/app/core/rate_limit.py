@@ -4,6 +4,7 @@ from redis.asyncio import Redis
 
 from app.core.exceptions import DependencyUnavailableError
 from app.core.limits import RateLimit
+from app.core.metrics import LIMIT_REJECTIONS
 from app.core.redis import redis_operation
 
 KEY_PREFIX = "rate_limit:"
@@ -40,4 +41,5 @@ class RedisRateLimiter:
         count, _, ttl = results
         if int(count) <= rule.limit:
             return None
+        LIMIT_REJECTIONS.labels("rate", rule.name).inc()
         return max(1, int(ttl))

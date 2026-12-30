@@ -4,5 +4,6 @@ from datetime import timedelta
 
 @dataclass(frozen=True, slots=True)
 class RateLimit:
+    name: str
     limit: int
     window: timedelta

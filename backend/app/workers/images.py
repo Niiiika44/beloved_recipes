@@ -1,7 +1,6 @@
 import asyncio
 import signal
 from collections.abc import Awaitable, Callable
-from contextlib import suppress
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
@@ -11,7 +10,8 @@ from app.core.config import ImageWorkerSection, Settings, StorageSection, get_se
 from app.core.db import dispose_engine, get_engine, get_session_factory
 from app.core.hardening import forbid_process_inspection
 from app.core.logging import configure_logging
-from app.core.metrics import start_metrics_server
+from app.core.metrics import WORKER_HEARTBEAT, start_metrics_server
+from app.core.queues import QueueStateDTO
 from app.core.storage import open_storage_client
 from app.modules.catalog.infrastructure.identity_workspace_deletions import (
     IdentityWorkspaceDeletions,
@@ -20,6 +20,7 @@ from app.modules.catalog.infrastructure.image_processing import (
     PROCESS_TIMEOUT_SECONDS,
     VipsImageProcessor,
 )
+from app.modules.catalog.infrastructure.prometheus_image_telemetry import PrometheusImageTelemetry
 from app.modules.catalog.infrastructure.s3_object_storage import (
     DOWNLOAD_TIMEOUT_SECONDS,
     S3ObjectStorage,
@@ -34,6 +35,7 @@ from app.modules.catalog.service.image_cleanup import (
 )
 from app.modules.catalog.service.image_processing import ImageProcessingService
 from app.modules.identity.infrastructure.uow import SqlAlchemyUnitOfWork
+from app.workers.common import measure_queue_until, wait
 
 if TYPE_CHECKING:
     from types_aiobotocore_s3 import S3Client
@@ -42,6 +44,7 @@ logger = structlog.get_logger(__name__)
 
 SHORT_STORAGE_CALLS = 3
 STORAGE_ATTEMPTS = 2
+QUEUE = "images"
 WORKSPACE_FILES_INTERVAL = timedelta(minutes=1)
 CLEANUP_INTERVAL = timedelta(hours=1)
 RECONCILE_INTERVAL = timedelta(days=1)
@@ -71,27 +74,29 @@ def _build_service(settings: Settings, storage: S3ObjectStorage) -> ImageProcess
         storage=storage,
         processor=VipsImageProcessor(),
         audit=StructlogAuditEvents(),
+        telemetry=PrometheusImageTelemetry(),
         batch=settings.image_worker.batch_size,
         lease=timedelta(seconds=settings.image_worker.lease_seconds),
     )
 
 
-async def _wait(stop: asyncio.Event, seconds: float) -> None:
-    with suppress(TimeoutError):
-        await asyncio.wait_for(stop.wait(), timeout=seconds)
+async def _measure_queue() -> QueueStateDTO:
+    async with SqlAlchemyCatalogUnitOfWork(get_session_factory()) as uow:
+        return await uow.images.queue_state()
 
 
 async def _process_until(
     stop: asyncio.Event, service: ImageProcessingService, poll_interval_seconds: float
 ) -> None:
     while not stop.is_set():
+        WORKER_HEARTBEAT.labels(QUEUE).set_to_current_time()
         try:
             taken = await service.process_batch()
         except Exception:
             logger.exception("images.batch_failed")
             taken = 0
         if taken == 0:
-            await _wait(stop, poll_interval_seconds)
+            await wait(stop, poll_interval_seconds)
 
 
 async def _clean_until(
@@ -102,7 +107,7 @@ async def _clean_until(
             await clean()
         except Exception:
             logger.exception("images.cleanup_failed", cleanup=name)
-        await _wait(stop, interval.total_seconds())
+        await wait(stop, interval.total_seconds())
 
 
 async def _clean_storage_until(stop: asyncio.Event, storage: S3ObjectStorage) -> None:
@@ -159,6 +164,7 @@ async def run() -> None:
                     )
                 )
                 work.create_task(_clean_storage_until(stop, storage))
+                work.create_task(measure_queue_until(stop, QUEUE, _measure_queue))
     finally:
         stop_metrics()
         await dispose_engine()

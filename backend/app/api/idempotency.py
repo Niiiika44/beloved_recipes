@@ -21,6 +21,7 @@ from app.core.idempotency import (
     request_fingerprint,
 )
 from app.core.idempotency_store import find
+from app.core.metrics import IDEMPOTENCY_OUTCOMES
 
 IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
 REPLAYED_MARK_HEADER = "Idempotent-Replayed"
@@ -67,15 +68,20 @@ class IdempotentReplayError(Exception):
 
 def judge_repeat(stored: StoredIdempotencyDTO, fingerprint: bytes, now: datetime) -> NoReturn:
     if stored.fingerprint != fingerprint:
+        IDEMPOTENCY_OUTCOMES.labels("key_reused").inc()
         raise IdempotencyKeyReusedError("This Idempotency-Key was used for a different request")
     if stored.response_status is None:
         if now - stored.created_at < IDEMPOTENCY_RESPONSE_GRACE:
+            IDEMPOTENCY_OUTCOMES.labels("in_progress").inc()
             raise IdempotencyInProgressError(
                 "A request with this Idempotency-Key is still in progress", retry_after_seconds=1
             )
+        IDEMPOTENCY_OUTCOMES.labels("already_applied").inc()
         raise RequestAlreadyAppliedError("The request was applied, but its response was lost")
     if stored.response_body is None:
+        IDEMPOTENCY_OUTCOMES.labels("already_applied").inc()
         raise RequestAlreadyAppliedError("The request was applied; its response is not kept")
+    IDEMPOTENCY_OUTCOMES.labels("replayed").inc()
     raise IdempotentReplayError(
         stored.response_status, stored.response_headers or {}, stored.response_body
     )

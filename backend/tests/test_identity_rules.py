@@ -225,27 +225,32 @@ def test_quarantine_arguments_are_keyword_only() -> None:
 
 
 def test_nickname_change_limit_is_three_per_day() -> None:
-    assert RateLimit(limit=3, window=timedelta(days=1)) == NICKNAME_CHANGE_LIMIT
+    assert RateLimit("nickname_change", 3, timedelta(days=1)) == NICKNAME_CHANGE_LIMIT
 
 
 def test_nickname_check_limit_is_sixty_per_minute() -> None:
-    assert RateLimit(limit=60, window=timedelta(minutes=1)) == NICKNAME_CHECK_LIMIT
+    assert RateLimit("nickname_check", 60, timedelta(minutes=1)) == NICKNAME_CHECK_LIMIT
 
 
 def test_registration_email_limit_is_five_per_hour() -> None:
-    assert RateLimit(limit=5, window=timedelta(hours=1)) == REGISTRATION_EMAIL_LIMIT
+    assert RateLimit("registration_email", 5, timedelta(hours=1)) == REGISTRATION_EMAIL_LIMIT
 
 
 def test_registration_ip_limit_is_twenty_per_hour() -> None:
-    assert RateLimit(limit=20, window=timedelta(hours=1)) == REGISTRATION_IP_LIMIT
+    assert RateLimit("registration_ip", 20, timedelta(hours=1)) == REGISTRATION_IP_LIMIT
 
 
 def test_resend_confirmation_email_limit_is_five_per_hour() -> None:
-    assert RateLimit(limit=5, window=timedelta(hours=1)) == RESEND_CONFIRMATION_EMAIL_LIMIT
+    assert (
+        RateLimit("resend_confirmation_email", 5, timedelta(hours=1))
+        == RESEND_CONFIRMATION_EMAIL_LIMIT
+    )
 
 
 def test_resend_confirmation_ip_limit_is_twenty_per_hour() -> None:
-    assert RateLimit(limit=20, window=timedelta(hours=1)) == RESEND_CONFIRMATION_IP_LIMIT
+    assert (
+        RateLimit("resend_confirmation_ip", 20, timedelta(hours=1)) == RESEND_CONFIRMATION_IP_LIMIT
+    )
 
 
 def test_confirmation_link_lives_a_day() -> None:
@@ -312,19 +317,19 @@ def test_email_fingerprint_cannot_be_matched_against_plain_sha256() -> None:
 
 
 def test_user_reads_limit_is_six_hundred_per_minute() -> None:
-    assert RateLimit(limit=600, window=timedelta(minutes=1)) == USER_READS_LIMIT
+    assert RateLimit("user_reads", 600, timedelta(minutes=1)) == USER_READS_LIMIT
 
 
 def test_user_writes_limit_is_one_hundred_twenty_per_minute() -> None:
-    assert RateLimit(limit=120, window=timedelta(minutes=1)) == USER_WRITES_LIMIT
+    assert RateLimit("user_writes", 120, timedelta(minutes=1)) == USER_WRITES_LIMIT
 
 
 def test_workspace_actions_limit_is_twelve_hundred_per_minute() -> None:
-    assert RateLimit(limit=1200, window=timedelta(minutes=1)) == WORKSPACE_ACTIONS_LIMIT
+    assert RateLimit("workspace_actions", 1200, timedelta(minutes=1)) == WORKSPACE_ACTIONS_LIMIT
 
 
 def test_token_ip_limit_is_thirty_per_minute() -> None:
-    assert RateLimit(limit=30, window=timedelta(minutes=1)) == TOKEN_IP_LIMIT
+    assert RateLimit("token_ip", 30, timedelta(minutes=1)) == TOKEN_IP_LIMIT
 
 
 def test_rate_limit_is_immutable() -> None:
@@ -586,7 +591,7 @@ def test_workspace_name_limit_matches_the_decision_log() -> None:
 
 
 def test_workspace_create_limit_is_three_per_day() -> None:
-    assert RateLimit(limit=3, window=timedelta(days=1)) == WORKSPACE_CREATE_LIMIT
+    assert RateLimit("workspace_create", 3, timedelta(days=1)) == WORKSPACE_CREATE_LIMIT
 
 
 @pytest.mark.parametrize(
@@ -751,7 +756,7 @@ def test_workspace_keeps_at_most_ten_active_invites() -> None:
 
 
 def test_invite_create_limit_is_twenty_per_day() -> None:
-    assert RateLimit(limit=20, window=timedelta(days=1)) == INVITE_CREATE_LIMIT
+    assert RateLimit("invite_create", 20, timedelta(days=1)) == INVITE_CREATE_LIMIT
 
 
 def test_quota_error_names_the_quota_and_its_limit() -> None:
@@ -791,7 +796,7 @@ def test_url_safe_tokens_of_43_characters_are_well_formed(token: str) -> None:
 
 
 def test_invite_redeem_limit_is_ten_per_minute_per_ip() -> None:
-    assert RateLimit(limit=10, window=timedelta(minutes=1)) == INVITE_REDEEM_IP_LIMIT
+    assert RateLimit("invite_redeem_ip", 10, timedelta(minutes=1)) == INVITE_REDEEM_IP_LIMIT
 
 
 def test_finished_invites_are_kept_for_thirty_days() -> None:
